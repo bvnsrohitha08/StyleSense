@@ -1,0 +1,61 @@
+# Node.js dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+.vercel/
+
+# Python environments and cache
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# AI model files and cache
+.cache/
+*.safetensors
+*.onnx
+
+# Generated vector indexes
+*.faiss
+*.index
+
+# Private user documents
+ai-service/data/user_documents/*
+!ai-service/data/user_documents/.gitkeep
+
+# Shared vector storage
+ai-service/data/vector_store/*
+!ai-service/data/vector_store/shared/
+!ai-service/data/vector_store/users/
+
+ai-service/data/vector_store/shared/*
+!ai-service/data/vector_store/shared/.gitkeep
+
+ai-service/data/vector_store/users/*
+!ai-service/data/vector_store/users/.gitkeep
+
+# Private image uploads
+uploads/
+
+# Logs
+*.log
+logs/
+
+# Testing outputs
+coverage/
+
+# IDE files
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
