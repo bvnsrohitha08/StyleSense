@@ -1,0 +1,260 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   StyleSense Global Design System — Permanent Light Mode (Earthy Minimalist)
+   ========================================================================== */
+
+:root {
+  color-scheme: light only;
+
+  /* Brand & Surface Colour Tokens */
+  --color-bg: #F5F2E9;
+  --color-surface: #FFFDF8;
+  --color-surface-elevated: #FFFFFF;
+  --color-primary: #586B4D;
+  --color-primary-hover: #485B3E;
+  --color-secondary: #A3B18A;
+  --color-secondary-hover: #92A178;
+  --color-accent: #D8DFC9;
+  --color-accent-subtle: #EAEFE0;
+  --color-text-primary: #30382D;
+  --color-text-secondary: #687064;
+  --color-text-on-primary: #FFFFFF;
+  --color-text-on-secondary: #30382D;
+  --color-text-on-accent: #30382D;
+  --color-border: #E0E3D9;
+  --color-border-strong: #C9CFC0;
+
+  /* Semantic Status Colour Tokens */
+  --color-success: #3F7652;
+  --color-success-bg: #EEF5F0;
+  --color-success-border: #B9D6C3;
+  --color-warning: #946321;
+  --color-warning-bg: #FAF3E8;
+  --color-warning-border: #E3CCA6;
+  --color-error: #B34D4D;
+  --color-error-bg: #FAEEEE;
+  --color-error-border: #E5BDBD;
+  --color-info: #426C87;
+  --color-info-bg: #EEF4F8;
+  --color-info-border: #BDD2DF;
+
+  /* Interactive Focus & Disabled States */
+  --focus-ring-color: #586B4D;
+  --focus-ring-offset: 2px;
+  --focus-ring: 0 0 0 3px rgba(88, 107, 77, 0.25);
+  --color-disabled-bg: #ECEAE1;
+  --color-disabled-text: #7A8076;
+  --color-disabled-border: #D9DBD1;
+
+  /* Typography */
+  --font-heading: "DM Serif Display", Georgia, "Times New Roman", serif;
+  --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* Responsive Typography Scale */
+  --text-display: clamp(2.25rem, 4.2vw, 4rem);     /* 36px -> 64px */
+  --text-h1: clamp(1.875rem, 3.2vw, 3rem);         /* 30px -> 48px */
+  --text-h2: clamp(1.5rem, 2.4vw, 2.25rem);        /* 24px -> 36px */
+  --text-h3: clamp(1.25rem, 1.8vw, 1.625rem);      /* 20px -> 26px */
+  --text-h4: clamp(1.125rem, 1.4vw, 1.25rem);      /* 18px -> 20px */
+  --text-body: 1rem;                                /* 16px */
+  --text-small: 0.875rem;                           /* 14px */
+  --text-caption: 0.75rem;                          /* 12px */
+
+  --leading-display: 1.1;
+  --leading-heading: 1.2;
+  --leading-body: 1.6;
+  --leading-tight: 1.35;
+
+  /* Spacing System (4px base unit) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  /* Border Radii */
+  --radius-sm: 6px;
+  --radius-btn: 10px;
+  --radius-input: 10px;
+  --radius-image: 14px;
+  --radius-card: 16px;
+  --radius-modal: 20px;
+  --radius-full: 50%;
+
+  /* Subtle Editorial Shadows */
+  --shadow-xs: 0 1px 2px rgba(48, 56, 45, 0.04);
+  --shadow-sm: 0 2px 8px rgba(48, 56, 45, 0.06);
+  --shadow-md: 0 6px 20px rgba(48, 56, 45, 0.07);
+  --shadow-lg: 0 12px 32px rgba(48, 56, 45, 0.09);
+
+  /* Animation Durations */
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --ease-default: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layout & Navigation Dimensions */
+  --nav-height: 72px;
+  --nav-height-mobile: 64px;
+  --container-max-width: 1440px;
+  --container-narrow: 960px;
+  --container-prose: 72ch;
+
+  /* Z-index Hierarchy */
+  --z-base: 0;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-overlay: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+}
+
+/* Tailwind v4 Theme Integration */
+@theme inline {
+  --color-canvas: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-elevated: var(--color-surface-elevated);
+  --color-brand: var(--color-primary);
+  --color-brand-hover: var(--color-primary-hover);
+  --color-sage: var(--color-secondary);
+  --color-accent-tint: var(--color-accent);
+  --color-ink: var(--color-text-primary);
+  --color-muted: var(--color-text-secondary);
+  --color-hairline: var(--color-border);
+
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-error: var(--color-error);
+  --color-info: var(--color-info);
+
+  --font-heading: var(--font-heading);
+  --font-body: var(--font-body);
+
+  --radius-sm: var(--radius-sm);
+  --radius-btn: var(--radius-btn);
+  --radius-input: var(--radius-input);
+  --radius-card: var(--radius-card);
+  --radius-modal: var(--radius-modal);
+}
+
+/* Base Styles inside Tailwind @layer base */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    color-scheme: light only;
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+    font-family: var(--font-heading);
+    color: var(--color-text-primary);
+    font-weight: 400;
+    line-height: var(--leading-heading);
+    overflow-wrap: break-word;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  img,
+  picture,
+  svg,
+  video {
+    display: block;
+    max-width: 100%;
+  }
+
+  img {
+    height: auto;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  ::selection {
+    background-color: var(--color-accent);
+    color: var(--color-text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
+
+/* Reusable Responsive Container */
+.container-app {
+  width: 100%;
+  max-width: var(--container-max-width);
+  margin-inline: auto;
+  padding-inline: var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .container-app {
+    padding-inline: var(--space-6);
+  }
+}
+
+@media (min-width: 1024px) {
+  .container-app {
+    padding-inline: var(--space-10);
+  }
+}
+
+/* Reduced-Motion Accessibility Support */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
