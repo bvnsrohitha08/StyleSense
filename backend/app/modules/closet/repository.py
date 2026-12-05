@@ -116,6 +116,7 @@ def list_clothing_items(
     user_id: int,
     *,
     category: str | None = None,
+    subcategory: str | None = None,
     color: str | None = None,
     fabric: str | None = None,
     brand_id: int | None = None,
@@ -136,6 +137,8 @@ def list_clothing_items(
         stmt = stmt.where(ClothingItem.is_active.is_(True))
     if category is not None and category.strip():
         stmt = stmt.where(ClothingItem.category.ilike(category.strip()))
+    if subcategory is not None and subcategory.strip():
+        stmt = stmt.where(ClothingItem.subcategory.ilike(subcategory.strip()))
     if color is not None and color.strip():
         stmt = stmt.where(ClothingItem.color.ilike(color.strip()))
     if fabric is not None and fabric.strip():
