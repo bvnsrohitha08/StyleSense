@@ -59,3 +59,24 @@ coverage/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# SQLite database files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Flask instance data
+backend/instance/*
+!backend/instance/.gitkeep
+
+# Local Flask environment
+.flaskenv
