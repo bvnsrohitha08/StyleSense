@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -50,6 +50,7 @@ def list_products(
     max_price: int | None = None,
     currency: str | None = None,
     active_only: bool = True,
+    exclude_demo: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> list[Product]:
@@ -63,6 +64,11 @@ def list_products(
 
     if active_only:
         stmt = stmt.where(Product.is_active.is_(True))
+    if exclude_demo:
+        stmt = stmt.where(
+            or_(Product.source.is_(None), Product.source != "demo_catalog"),
+            ~Product.product_url.ilike("%example.com%"),
+        )
     if category is not None and category.strip():
         stmt = stmt.where(Product.category.ilike(category.strip()))
     if brand_id is not None:

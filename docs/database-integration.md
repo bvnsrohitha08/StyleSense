@@ -99,7 +99,9 @@ Run from `backend/`:
 .\.venv\Scripts\python.exe -m scripts.verify_database
 .\.venv\Scripts\python.exe -m scripts.verify_schema
 .\.venv\Scripts\python.exe -m scripts.verify_crud
-.\.venv\Scripts\python.exe -m pytest tests/test_database.py tests/test_models.py tests/test_relationships.py tests/test_migrations.py tests/test_crud.py tests/test_repositories.py tests/test_user_context.py tests/test_seed_database.py -v
+.\.venv\Scripts\python.exe -m scripts.verify_api
+.\.venv\Scripts\python.exe -m pytest tests -q
 ```
 
 For full repository signatures and return types, see [database-crud.md](file:///c:/Users/joshu/Downloads/StyleSense/docs/database-crud.md).
+For FastAPI app startup, health checks, Pydantic contracts, and endpoint integration examples, see [database-api-integration.md](file:///c:/Users/joshu/Downloads/StyleSense/docs/database-api-integration.md).
