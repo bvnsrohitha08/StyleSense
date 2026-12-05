@@ -84,7 +84,7 @@ This document catalogs all implemented repository modules, transaction helpers, 
 - `create_clothing_item(db: Session, user_id: int, *, name: str, category: str, subcategory: str | None = None, color: str | None = None, fabric: str | None = None, brand_id: int | None = None, size: str | None = None, image_url: str | None = None, ai_description: str | None = None, tags: list[str] | None = None) -> ClothingItem`
 - `get_clothing_item(db: Session, user_id: int, item_id: int, *, include_inactive: bool = False) -> ClothingItem | None`
 - `require_clothing_item(db: Session, user_id: int, item_id: int, *, include_inactive: bool = False) -> ClothingItem`
-- `list_clothing_items(db: Session, user_id: int, *, category: str | None = None, color: str | None = None, fabric: str | None = None, brand_id: int | None = None, search_query: str | None = None, include_inactive: bool = False, limit: int = 20, offset: int = 0) -> list[ClothingItem]`
+- `list_clothing_items(db: Session, user_id: int, *, category: str | None = None, subcategory: str | None = None, color: str | None = None, fabric: str | None = None, brand_id: int | None = None, search_query: str | None = None, include_inactive: bool = False, limit: int = 20, offset: int = 0) -> list[ClothingItem]`
 - `update_clothing_item(db: Session, user_id: int, item_id: int, /, **updates: Any) -> ClothingItem` *(rejects ownership fields such as `user_id`)*
 - `update_clothing_tags(db: Session, user_id: int, item_id: int, tags: list[str]) -> ClothingItem`
 - `update_clothing_media(db: Session, user_id: int, item_id: int, *, image_url: str | None = None, ai_description: str | None = None) -> ClothingItem`
@@ -130,7 +130,7 @@ This document catalogs all implemented repository modules, transaction helpers, 
 ## 8. Shopping Repository (`backend/app/modules/shopping/repository.py`)
 
 - `get_product(db: Session, product_id: int, *, active_only: bool = True) -> Product | None`
-- `list_products(db: Session, *, category: str | None = None, brand_id: int | None = None, search_query: str | None = None, min_price: int | None = None, max_price: int | None = None, currency: str | None = None, active_only: bool = True, limit: int = 20, offset: int = 0) -> list[Product]` *(requires explicit `currency` when filtering by price)*
+- `list_products(db: Session, *, category: str | None = None, brand_id: int | None = None, search_query: str | None = None, min_price: int | None = None, max_price: int | None = None, currency: str | None = None, active_only: bool = True, exclude_demo: bool = False, limit: int = 20, offset: int = 0) -> list[Product]` *(requires explicit `currency` when filtering by price)*
 - `upsert_product(db: Session, *, name: str, category: str, product_url: str, brand_id: int | None = None, description: str | None = None, price: int | None = None, currency: str = "INR", image_url: str | None = None, source: str | None = None, last_verified_at: datetime | None = None, is_active: bool = True, trusted_internal: bool = True) -> Product`
 - `add_to_wishlist(db: Session, user_id: int, product_id: int) -> WishlistItem`
 - `remove_from_wishlist(db: Session, user_id: int, product_id: int) -> bool`
