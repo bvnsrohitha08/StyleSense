@@ -1,0 +1,108 @@
+"""Application and database configuration using Pydantic Settings."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, computed_field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def resolve_sqlite_database_url(
+    database_url: str,
+    base_dir: Path = BACKEND_DIR,
+    create_parent: bool = True,
+) -> tuple[str, Path | None]:
+    """Resolve a SQLite URL relative to ``base_dir`` and ensure parent directory exists.
+
+    Returns a tuple of ``(normalized_url, resolved_file_path)``. For in-memory
+    SQLite URLs or non-SQLite URLs, ``resolved_file_path`` is ``None``.
+    """
+    url = make_url(database_url)
+    if not url.drivername.startswith("sqlite"):
+        return database_url, None
+
+    db_target = url.database
+    if not db_target or db_target == ":memory:":
+        return database_url, None
+
+    raw_path = Path(db_target)
+    resolved_path = raw_path.resolve() if raw_path.is_absolute() else (base_dir / raw_path).resolve()
+
+    if create_parent:
+        resolved_path.parent.mkdir(parents=True, exist_ok=True)
+
+    normalized_url = f"{url.drivername}:///{resolved_path.as_posix()}"
+    return normalized_url, resolved_path
+
+
+class Settings(BaseSettings):
+    """Runtime settings for the StyleSense backend."""
+
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = Field(default="StyleSense", alias="APP_NAME")
+    app_env: str = Field(default="development", alias="APP_ENV")
+    database_url: str = Field(
+        default="sqlite:///./data/database/stylesense.db",
+        alias="DATABASE_URL",
+    )
+    test_database_url: str | None = Field(default=None, alias="TEST_DATABASE_URL")
+    database_echo: bool = Field(default=False, alias="DATABASE_ECHO")
+    sqlite_busy_timeout_ms: int = Field(default=5000, ge=0, alias="SQLITE_BUSY_TIMEOUT_MS")
+
+    @model_validator(mode="after")
+    def _ensure_database_directory(self) -> "Settings":
+        resolve_sqlite_database_url(self.database_url, base_dir=BACKEND_DIR, create_parent=True)
+        return self
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def resolved_database_url(self) -> str:
+        """Database URL with relative SQLite paths resolved against ``backend/``."""
+        normalized_url, _ = resolve_sqlite_database_url(
+            self.database_url,
+            base_dir=BACKEND_DIR,
+            create_parent=True,
+        )
+        return normalized_url
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def database_path(self) -> Path | None:
+        """Resolved filesystem path for file-based SQLite databases, else ``None``."""
+        _, resolved_path = resolve_sqlite_database_url(
+            self.database_url,
+            base_dir=BACKEND_DIR,
+            create_parent=True,
+        )
+        return resolved_path
+
+    @property
+    def is_sqlite(self) -> bool:
+        """Whether the configured database backend is SQLite."""
+        return make_url(self.resolved_database_url).drivername.startswith("sqlite")
+
+    @property
+    def is_memory_sqlite(self) -> bool:
+        """Whether the configured database is an in-memory SQLite instance."""
+        url = make_url(self.resolved_database_url)
+        return url.drivername.startswith("sqlite") and (not url.database or url.database == ":memory:")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the cached application settings instance."""
+    return Settings()
+
+
+settings = get_settings()
