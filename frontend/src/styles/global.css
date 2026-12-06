@@ -239,11 +239,30 @@
 
 @media (min-width: 1024px) {
   .container-app {
+    padding-inline: var(--space-8);
+  }
+}
+
+@media (min-width: 1280px) {
+  .container-app {
     padding-inline: var(--space-10);
   }
 }
 
 /* Reduced-Motion Accessibility Support */
+@keyframes stylesense-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.skeleton-pulse {
+  animation: stylesense-pulse 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -256,5 +275,209 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ==========================================================================
+   Phase 04.2: Height-Aware Editorial Authentication Layout (>= 1024px)
+   Scales non-essential desktop padding/typography/gaps smoothly across
+   shorter laptop browser viewports (e.g. 1792x852, 1366x768, 1366x650)
+   while keeping inputs/buttons >= 44px and preserving natural scrolling.
+   ========================================================================== */
+.auth-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 8px 12px;
+}
+
+@media (min-width: 1024px) {
+  .auth-visual {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .auth-visual-inner {
+    padding: 36px 40px;
+  }
+
+  .auth-main {
+    padding: 16px 40px;
+  }
+
+  .auth-header {
+    padding-bottom: 10px;
+  }
+
+  .auth-card-wrap {
+    max-width: 440px;
+    margin-block: auto;
+  }
+
+  .auth-card {
+    padding: 20px 28px;
+  }
+
+  .auth-card-head {
+    margin-bottom: 14px;
+  }
+
+  .auth-title {
+    font-size: clamp(1.5rem, 2.05vw, 1.875rem);
+    line-height: 1.15;
+  }
+
+  .auth-subtitle {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .auth-form {
+    gap: 11px;
+  }
+
+  .auth-divider {
+    padding-top: 12px;
+  }
+
+  .auth-footer {
+    padding-top: 10px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 870px) {
+  .auth-visual-inner {
+    padding: 26px 32px;
+  }
+
+  .auth-main {
+    padding: 12px 32px;
+  }
+
+  .auth-header {
+    padding-bottom: 6px;
+  }
+
+  .auth-card {
+    padding: 16px 24px;
+  }
+
+  .auth-card-head {
+    margin-bottom: 10px;
+  }
+
+  .auth-title {
+    font-size: 1.5625rem;
+    line-height: 1.14;
+  }
+
+  .auth-subtitle {
+    font-size: 0.8125rem;
+    line-height: 1.38;
+  }
+
+  .auth-form {
+    gap: 8px;
+  }
+
+  .auth-form label {
+    margin-bottom: 4px;
+  }
+
+  .auth-requirements {
+    padding: 7px 11px;
+    gap: 4px 12px;
+  }
+
+  .auth-divider {
+    padding-top: 10px;
+  }
+
+  .auth-footer {
+    padding-top: 6px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 720px) {
+  .auth-visual-inner {
+    padding: 20px 24px;
+  }
+
+  .auth-main {
+    padding: 8px 28px;
+  }
+
+  .auth-header {
+    padding-bottom: 4px;
+  }
+
+  .auth-header a {
+    padding-block: 2px;
+  }
+
+  .auth-card {
+    padding: 12px 22px;
+  }
+
+  .auth-card-head {
+    margin-bottom: 8px;
+    gap: 2px;
+  }
+
+  .auth-eyebrow {
+    font-size: 0.6875rem;
+    line-height: 1.2;
+  }
+
+  .auth-title {
+    font-size: 1.4375rem;
+    line-height: 1.12;
+  }
+
+  .auth-subtitle {
+    font-size: 0.8125rem;
+    line-height: 1.32;
+  }
+
+  .auth-form {
+    gap: 6px;
+  }
+
+  .auth-form label {
+    margin-bottom: 3px;
+    font-size: 0.8125rem;
+  }
+
+  .auth-requirements {
+    padding: 6px 10px;
+    gap: 3px 12px;
+  }
+
+  .auth-form button[type="submit"] {
+    min-height: 44px;
+    padding-block: 9px;
+    margin-top: 2px;
+  }
+
+  .auth-divider {
+    padding-top: 8px;
+  }
+
+  .auth-footer {
+    padding-top: 4px;
   }
 }
