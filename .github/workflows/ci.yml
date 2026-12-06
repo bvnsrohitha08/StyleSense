@@ -11,6 +11,8 @@ on:
       - feature/database
       - feature/frontend
       - feature/backend-migration
+      - feature/mock-api
+      - feature/mock-api-ci
   workflow_dispatch:
 
 permissions:
@@ -99,3 +101,34 @@ jobs:
       - name: Report frontend test suite status
         run: |
           echo "Frontend test script is not yet configured in frontend/package.json; lint and build completed."
+
+  mock-api:
+    name: Mock API Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: mock-api
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: mock-api/requirements.txt
+
+      - name: Install mock API dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify dependency compatibility
+        run: python -m pip check
+
+      - name: Run mock API regression tests
+        run: python -m pytest tests/ -v --tb=short
