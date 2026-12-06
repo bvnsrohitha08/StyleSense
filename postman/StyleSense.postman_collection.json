@@ -1,0 +1,1157 @@
+{
+  "info": {
+    "name": "StyleSense API",
+    "_postman_id": "stylesense-api-collection-v1",
+    "description": "Implemented FastAPI endpoints (13) and proposed contracts (33) for StyleSense. Run only Health and Public Catalogs folders for read-only smoke tests. Protected endpoints fail closed (401) until JWT auth is implemented.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "description": "Implemented read-only application and database health checks.",
+      "item": [
+        {
+          "name": "GET Application Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Health status is ok', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql('ok');",
+                  "  pm.expect(body.service).to.eql('StyleSense API');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Implemented liveness endpoint."
+          }
+        },
+        {
+          "name": "GET Database Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 503', function () { pm.expect([200, 503]).to.include(pm.response.code); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('Database is connected', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql('ok');",
+                  "    pm.expect(body.database).to.eql('connected');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health/database",
+              "host": ["{{base_url}}"],
+              "path": ["health", "database"]
+            },
+            "description": "Implemented SQLite SELECT 1 readiness check."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public Catalogs",
+      "description": "Implemented read-only shared fashion catalog endpoints.",
+      "item": [
+        {
+          "name": "GET Aesthetics Catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Paginated envelope valid', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.keys(['items', 'limit', 'offset', 'count']);",
+                  "  pm.expect(body.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/aesthetics?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["aesthetics"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "Implemented public read-only fashion aesthetics catalog."
+          }
+        },
+        {
+          "name": "GET Brands Catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Paginated envelope valid', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.keys(['items', 'limit', 'offset', 'count']);",
+                  "  pm.expect(body.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/brands?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["brands"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" },
+                { "key": "search", "value": "", "disabled": true }
+              ]
+            },
+            "description": "Implemented public read-only brands catalog with optional case-insensitive search."
+          }
+        },
+        {
+          "name": "GET Products Catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Paginated envelope valid and demo items excluded by default', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.keys(['items', 'limit', 'offset', 'count']);",
+                  "  body.items.forEach(function (item) { pm.expect(item.is_demonstration).to.eql(false); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/products?include_demo=false&limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["products"],
+              "query": [
+                { "key": "include_demo", "value": "false" },
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" },
+                { "key": "category", "value": "", "disabled": true },
+                { "key": "currency", "value": "INR", "disabled": true }
+              ]
+            },
+            "description": "Implemented public read-only products catalog. Demo items are excluded unless include_demo=true and APP_ENV=development."
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Profile",
+      "description": "Implemented representative profile endpoint (fails closed 401 until JWT auth is implemented).",
+      "item": [
+        {
+          "name": "GET Current User Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Authenticated status is 200, 401, or 403', function () { pm.expect([200, 401, 403]).to.include(pm.response.code); });",
+                  "}",
+                  "pm.test('Never exposes password_hash', function () { pm.expect(pm.response.text()).to.not.include('password_hash'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/users/me",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["users", "me"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT verification is wired into get_current_user."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Style DNA",
+      "description": "Implemented GET /style-dna and proposed Style DNA / body analysis contracts.",
+      "item": [
+        {
+          "name": "GET Style DNA Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, 403, or 404', function () { pm.expect([200, 401, 403, 404]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/style-dna",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["style-dna"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PUT Style DNA Profile",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_type\": \"Minimalist\",\n  \"preferred_colors\": [\"ivory\", \"olive\"],\n  \"style_description\": \"Relaxed breathable staples.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/style-dna",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["style-dna"]
+            },
+            "description": "PROPOSED - Unavailable until backend Style DNA write router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PUT Selected Aesthetics",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aesthetic_ids\": [1, 2]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/style-dna/aesthetics",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["style-dna", "aesthetics"]
+            },
+            "description": "PROPOSED - Unavailable until backend Style DNA aesthetics router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] GET Body Analyses",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/body-analyses?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["body-analyses"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until backend body analysis router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Body Analysis",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_description\": \"Prefers structured tailoring.\",\n  \"user_confirmed\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/body-analyses",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["body-analyses"]
+            },
+            "description": "PROPOSED - Unavailable until backend body analysis router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PATCH Body Analysis",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_confirmed\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/body-analyses/{{analysis_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["body-analyses", "{{analysis_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until backend body analysis router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] DELETE Body Analysis",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/body-analyses/{{analysis_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["body-analyses", "{{analysis_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until backend body analysis router is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Preferences",
+      "description": "Implemented GET /preferences and proposed preference/brand write contracts.",
+      "item": [
+        {
+          "name": "GET User Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, 403, or 404', function () { pm.expect([200, 401, 403, 404]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/preferences",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["preferences"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PUT User Preferences",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferred_fabrics\": [\"linen\", \"cotton\"],\n  \"preferred_fit\": \"relaxed\",\n  \"budget_min\": 100000,\n  \"budget_max\": 400000,\n  \"currency\": \"INR\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/preferences",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["preferences"]
+            },
+            "description": "PROPOSED - Unavailable until backend preferences write router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PUT Preferred Brands",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"brand_ids\": [1, 2]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/preferences/brands",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["preferences", "brands"]
+            },
+            "description": "PROPOSED - Unavailable until backend brand preference router is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Digital Closet",
+      "description": "Implemented wardrobe CRUD endpoints (fail closed 401 without JWT) plus proposed restore endpoint.",
+      "item": [
+        {
+          "name": "GET Closet Items",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, or 403', function () { pm.expect([200, 401, 403]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "POST Create Closet Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 201, 401, 403, or 422', function () { pm.expect([201, 401, 403, 422]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ivory Linen Shirt\",\n  \"category\": \"top\",\n  \"color\": \"ivory\",\n  \"fabric\": \"linen\",\n  \"tags\": [\"work\", \"breathable\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "GET Closet Item by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, 403, or 404', function () { pm.expect([200, 401, 403, 404]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet/{{item_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet", "{{item_id}}"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "PATCH Update Closet Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, 403, 404, or 422', function () { pm.expect([200, 401, 403, 404, 422]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"color\": \"cream\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet/{{item_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet", "{{item_id}}"]
+            },
+            "description": "Implemented endpoint. Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "DELETE Soft-Delete Closet Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.environment.get('access_token');",
+                  "if (!token) {",
+                  "  pm.test('Fails closed with 401 when unauthenticated', function () { pm.response.to.have.status(401); });",
+                  "} else {",
+                  "  pm.test('Status is 200, 401, 403, or 404', function () { pm.expect([200, 401, 403, 404]).to.include(pm.response.code); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet/{{item_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet", "{{item_id}}"]
+            },
+            "description": "Implemented endpoint (soft delete). Fails closed with 401 until JWT auth is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Restore Closet Item",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/closet/{{item_id}}/restore",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["closet", "{{item_id}}", "restore"]
+            },
+            "description": "PROPOSED - Unavailable until restore endpoint is added."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Proposed Authentication",
+      "description": "PROPOSED endpoints only — unavailable until JWT auth module is implemented.",
+      "item": [
+        {
+          "name": "[PROPOSED - Not Implemented] POST Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test User\",\n  \"email\": \"user@example.com\",\n  \"password\": \"replace-with-local-test-password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/auth/register",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["auth", "register"]
+            },
+            "description": "PROPOSED - Unavailable until authentication module is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"replace-with-local-test-password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/auth/login",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "PROPOSED - Unavailable until authentication module is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Logout",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/auth/logout",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["auth", "logout"]
+            },
+            "description": "PROPOSED - Unavailable until authentication module is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/auth/forgot-password",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["auth", "forgot-password"]
+            },
+            "description": "PROPOSED - Unavailable until authentication module is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"replace-with-reset-token\",\n  \"password\": \"replace-with-new-password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/auth/reset-password",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["auth", "reset-password"]
+            },
+            "description": "PROPOSED - Unavailable until authentication module is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PATCH Update User Profile",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Name\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/users/me",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["users", "me"]
+            },
+            "description": "PROPOSED - Unavailable until user profile update endpoint is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Proposed Recommendations",
+      "description": "PROPOSED outfit recommendation endpoints — unavailable until backend implementation.",
+      "item": [
+        {
+          "name": "[PROPOSED - Not Implemented] GET Outfits",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until recommendations router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Generate Outfit",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"occasion\": \"work\",\n  \"notes\": \"Breathable fabrics preferred.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits/generate",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits", "generate"]
+            },
+            "description": "PROPOSED - Unavailable until AI recommendation router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] GET Outfit by ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits/{{outfit_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits", "{{outfit_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until recommendations router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PATCH Update Outfit",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_saved\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits/{{outfit_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits", "{{outfit_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until recommendations router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] DELETE Outfit",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits/{{outfit_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits", "{{outfit_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until recommendations router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Outfit Feedback",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"comments\": \"Great comfort and color harmony.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/outfits/{{outfit_id}}/feedback",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["outfits", "{{outfit_id}}", "feedback"]
+            },
+            "description": "PROPOSED - Unavailable until outfit feedback router is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Proposed AI Assistant",
+      "description": "PROPOSED fashion assistant conversation endpoints — unavailable until backend implementation.",
+      "item": [
+        {
+          "name": "[PROPOSED - Not Implemented] GET Conversations",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/conversations?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["conversations"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until assistant router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Create Conversation",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Summer Capsule Packing\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/conversations",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["conversations"]
+            },
+            "description": "PROPOSED - Unavailable until assistant router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] GET Conversation Messages",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/conversations/{{conversation_id}}/messages?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["conversations", "{{conversation_id}}", "messages"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until assistant router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Send Message",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"What pairs well with olive linen trousers?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/conversations/{{conversation_id}}/messages",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["conversations", "{{conversation_id}}", "messages"]
+            },
+            "description": "PROPOSED - Unavailable until assistant router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] DELETE Conversation",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/conversations/{{conversation_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["conversations", "{{conversation_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until assistant router is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Proposed Shopping",
+      "description": "PROPOSED wishlist endpoints — unavailable until backend implementation.",
+      "item": [
+        {
+          "name": "[PROPOSED - Not Implemented] GET Wishlist",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/wishlist?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["wishlist"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until shopping wishlist router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Add to Wishlist",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/wishlist/{{product_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["wishlist", "{{product_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until shopping wishlist router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] DELETE Remove from Wishlist",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/wishlist/{{product_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["wishlist", "{{product_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until shopping wishlist router is implemented."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Proposed Calendar",
+      "description": "PROPOSED outfit calendar endpoints — unavailable until backend implementation.",
+      "item": [
+        {
+          "name": "[PROPOSED - Not Implemented] GET Calendar Events",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/calendar/events?limit=20&offset=0",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["calendar", "events"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "PROPOSED - Unavailable until calendar router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] POST Create Calendar Event",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outfit_id\": 1,\n  \"title\": \"Client Review\",\n  \"event_date\": \"2026-12-15\",\n  \"occasion\": \"work\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/calendar/events",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["calendar", "events"]
+            },
+            "description": "PROPOSED - Unavailable until calendar router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] PATCH Update Calendar Event",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Client Review\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/calendar/events/{{event_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["calendar", "events", "{{event_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until calendar router is implemented."
+          }
+        },
+        {
+          "name": "[PROPOSED - Not Implemented] DELETE Calendar Event",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}{{api_prefix}}/calendar/events/{{event_id}}",
+              "host": ["{{base_url}}{{api_prefix}}"],
+              "path": ["calendar", "events", "{{event_id}}"]
+            },
+            "description": "PROPOSED - Unavailable until calendar router is implemented."
+          }
+        }
+      ]
+    }
+  ]
+}
