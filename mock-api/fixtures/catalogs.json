@@ -154,5 +154,73 @@
       "is_saved": true,
       "feedback": null
     }
+  ],
+  "products": [
+    { "id": 1, "brand_id": 1, "name": "Handloom Ivory Kurta Shirt", "category": "top", "color": "ivory", "fabric": "cotton", "price": 189900, "currency": "INR", "description": "Breathable textured handloom cotton shirt for warm workdays.", "tags": ["work", "breathable", "casual"], "product_url": "https://example.com/products/1", "image_url": "https://example.com/images/products/1.jpg" },
+    { "id": 2, "brand_id": 3, "name": "Airy Linen Mandarin Shirt", "category": "top", "color": "olive", "fabric": "linen", "price": 249900, "currency": "INR", "description": "Relaxed linen weave shirt tailored for clean everyday layering.", "tags": ["work", "smart-casual", "summer"], "product_url": "https://example.com/products/2", "image_url": "https://example.com/images/products/2.jpg" },
+    { "id": 3, "brand_id": 5, "name": "Terracotta Pleated Linen Trousers", "category": "bottom", "color": "terracotta", "fabric": "linen", "price": 329900, "currency": "INR", "description": "Wide-leg tailored trousers with an easy elasticated back waist.", "tags": ["work", "smart-casual", "travel"], "product_url": "https://example.com/products/3", "image_url": "https://example.com/images/products/3.jpg" },
+    { "id": 4, "brand_id": 2, "name": "Minimalist Stone Overshirt", "category": "outerwear", "color": "ivory", "fabric": "twill", "price": 399900, "currency": "INR", "description": "Unstructured cotton twill overshirt with concealed placket.", "tags": ["casual", "layering"], "product_url": "https://example.com/products/4", "image_url": "https://example.com/images/products/4.jpg" },
+    { "id": 5, "brand_id": 8, "name": "Tan Leather Penny Loafers", "category": "footwear", "color": "tan", "fabric": "leather", "price": 449900, "currency": "INR", "description": "Cushioned insole loafers suited for office and smart-casual wear.", "tags": ["work", "formal", "smart-casual"], "product_url": "https://example.com/products/5", "image_url": "https://example.com/images/products/5.jpg" },
+    { "id": 6, "brand_id": 6, "name": "Indigo Straight Selvedge Denim", "category": "bottom", "color": "navy", "fabric": "denim", "price": 429900, "currency": "INR", "description": "Classic mid-rise straight jeans in breathable rinsed denim.", "tags": ["casual", "weekend", "travel"], "product_url": "https://example.com/products/6", "image_url": "https://example.com/images/products/6.jpg" },
+    { "id": 7, "brand_id": 4, "name": "Sage Relaxed Poplin Shirt", "category": "top", "color": "sage", "fabric": "cotton", "price": 159900, "currency": "INR", "description": "Soft washed cotton poplin button-down in muted sage.", "tags": ["casual", "work"], "product_url": "https://example.com/products/7", "image_url": "https://example.com/images/products/7.jpg" },
+    { "id": 8, "brand_id": 7, "name": "Monochrome Court Low Sneakers", "category": "footwear", "color": "white", "fabric": "leather", "price": 599900, "currency": "INR", "description": "Low-profile minimalist court trainers with padded collar.", "tags": ["casual", "streetwear", "travel"], "product_url": "https://example.com/products/8", "image_url": "https://example.com/images/products/8.jpg" },
+    { "id": 9, "brand_id": 1, "name": "Sand Block-Print Midi Dress", "category": "dress", "color": "sand", "fabric": "cotton", "price": 289900, "currency": "INR", "description": "Flowy sleeveless cotton midi dress with subtle tonal motif.", "tags": ["festive", "casual", "summer"], "product_url": "https://example.com/products/9", "image_url": "https://example.com/images/products/9.jpg" },
+    { "id": 10, "brand_id": 3, "name": "Charcoal Merino Crewneck Knit", "category": "top", "color": "charcoal", "fabric": "merino", "price": 349900, "currency": "INR", "description": "Fine-gauge breathable merino knit for office and travel.", "tags": ["work", "smart-casual", "travel"], "product_url": "https://example.com/products/10", "image_url": "https://example.com/images/products/10.jpg" },
+    { "id": 11, "brand_id": 5, "name": "Tailored Olive Linen Blazer", "category": "outerwear", "color": "olive", "fabric": "linen", "price": 649900, "currency": "INR", "description": "Half-lined single-breasted linen blazer in earthy olive.", "tags": ["work", "formal", "smart-casual"], "product_url": "https://example.com/products/11", "image_url": "https://example.com/images/products/11.jpg" },
+    { "id": 12, "brand_id": 2, "name": "Navy Pleated Tapered Chinos", "category": "bottom", "color": "navy", "fabric": "cotton", "price": 279900, "currency": "INR", "description": "Wrinkle-resistant cotton twill chinos with clean taper.", "tags": ["work", "smart-casual"], "product_url": "https://example.com/products/12", "image_url": "https://example.com/images/products/12.jpg" },
+    { "id": 13, "brand_id": 8, "name": "Woven Tan Crossbody Tote", "category": "accessory", "color": "tan", "fabric": "canvas", "price": 219900, "currency": "INR", "description": "Structured cotton canvas tote with leather trim.", "tags": ["work", "travel", "casual"], "product_url": "https://example.com/products/13", "image_url": "https://example.com/images/products/13.jpg" },
+    { "id": 14, "brand_id": 4, "name": "Black Ribbed Mock-Neck Tee", "category": "top", "color": "black", "fabric": "modal", "price": 119900, "currency": "INR", "description": "Soft modal-cotton blend layering tee with clean neckline.", "tags": ["casual", "streetwear"], "product_url": "https://example.com/products/14", "image_url": "https://example.com/images/products/14.jpg" },
+    { "id": 15, "brand_id": 6, "name": "Vintage Wash Trucker Jacket", "category": "outerwear", "color": "blue", "fabric": "denim", "price": 499900, "currency": "INR", "description": "Mid-weight heritage denim jacket for weekend layering.", "tags": ["casual", "streetwear"], "product_url": "https://example.com/products/15", "image_url": "https://example.com/images/products/15.jpg" },
+    { "id": 16, "brand_id": 7, "name": "Slate Tech Stretch Joggers", "category": "bottom", "color": "charcoal", "fabric": "nylon", "price": 369900, "currency": "INR", "description": "Four-way stretch tapered joggers for active commuting.", "tags": ["casual", "travel", "streetwear"], "product_url": "https://example.com/products/16", "image_url": "https://example.com/images/products/16.jpg" },
+    { "id": 17, "brand_id": 1, "name": "Ivory Chanderi Festive Dress", "category": "dress", "color": "ivory", "fabric": "silk-cotton", "price": 549900, "currency": "INR", "description": "Lightweight Chanderi silk-cotton A-line occasion dress.", "tags": ["festive", "formal"], "product_url": "https://example.com/products/17", "image_url": "https://example.com/images/products/17.jpg" },
+    { "id": 18, "brand_id": 3, "name": "Crisp White Oxford Button-Down", "category": "top", "color": "white", "fabric": "cotton", "price": 199900, "currency": "INR", "description": "Classic heavy Oxford weave shirt built for daily rotation.", "tags": ["work", "smart-casual", "classic"], "product_url": "https://example.com/products/18", "image_url": "https://example.com/images/products/18.jpg" },
+    { "id": 19, "brand_id": 5, "name": "Espresso Minimalist Leather Belt", "category": "accessory", "color": "brown", "fabric": "leather", "price": 149900, "currency": "INR", "description": "Brushed brass buckle belt crafted from supple leather.", "tags": ["work", "formal", "classic"], "product_url": "https://example.com/products/19", "image_url": "https://example.com/images/products/19.jpg" },
+    { "id": 20, "brand_id": 8, "name": "Suede Desert Chukka Boots", "category": "footwear", "color": "sand", "fabric": "suede", "price": 479900, "currency": "INR", "description": "Lightweight crepe-sole desert boots for smart-casual looks.", "tags": ["smart-casual", "travel"], "product_url": "https://example.com/products/20", "image_url": "https://example.com/images/products/20.jpg" },
+    { "id": 21, "brand_id": 2, "name": "Ivory Wrap Shirt Dress", "category": "dress", "color": "ivory", "fabric": "linen", "price": 389900, "currency": "INR", "description": "Minimalist linen wrap dress with adjustable waist tie.", "tags": ["work", "summer", "smart-casual"], "product_url": "https://example.com/products/21", "image_url": "https://example.com/images/products/21.jpg" },
+    { "id": 22, "brand_id": 3, "name": "Olive Travel Packable Trench", "category": "outerwear", "color": "olive", "fabric": "cotton", "price": 749900, "currency": "INR", "description": "Water-repellent breathable cotton trench coat for all seasons.", "tags": ["work", "travel", "classic"], "product_url": "https://example.com/products/22", "image_url": "https://example.com/images/products/22.jpg" }
+  ],
+  "conversations": [
+    {
+      "id": 1,
+      "user_id": "demo-user-1",
+      "title": "Warm-weather studio outfit ideas",
+      "messages": [
+        { "id": 1, "role": "user", "content": "What should I pair with my ivory linen shirt for a warm workday?" },
+        { "id": 2, "role": "assistant", "content": "[SIMULATED ASSISTANT — Mock Development Response] Pair your Ivory Linen Shirt with Olive Tailored Trousers and Tan Woven Loafers from your closet to match your linen/cotton preference and ivory/olive palette." }
+      ]
+    },
+    {
+      "id": 2,
+      "user_id": "demo-user-2",
+      "title": "Founder meetup smart casual",
+      "messages": [
+        { "id": 3, "role": "user", "content": "Suggest a comfortable outfit for an investor coffee." },
+        { "id": 4, "role": "assistant", "content": "[SIMULATED ASSISTANT — Mock Development Response] Combine your Crisp White Oxford with Navy Chino Trousers for a tailored, breathable smart-casual look." }
+      ]
+    }
+  ],
+  "wishlist": {
+    "demo-user-1": [1, 5],
+    "demo-user-2": [10]
+  },
+  "calendar_events": [
+    {
+      "id": 1,
+      "user_id": "demo-user-1",
+      "outfit_id": 1,
+      "title": "Design Review Presentation",
+      "event_date": "2026-12-10",
+      "occasion": "work",
+      "notes": "Morning studio walkthrough"
+    },
+    {
+      "id": 2,
+      "user_id": "demo-user-2",
+      "outfit_id": 2,
+      "title": "Product Demo Day",
+      "event_date": "2026-12-12",
+      "occasion": "work",
+      "notes": "Afternoon pitch session"
+    }
   ]
 }

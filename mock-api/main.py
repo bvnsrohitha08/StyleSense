@@ -23,6 +23,7 @@ from auth import (  # noqa: E402
     verify_password,
 )
 from features import create_feature_router  # noqa: E402
+from phase4c_features import create_phase4c_router  # noqa: E402
 from state import MockUser, mock_state  # noqa: E402
 
 ALLOWED_FRONTEND_ORIGINS = [
@@ -252,6 +253,7 @@ def create_mock_app() -> FastAPI:
         }
 
     application.include_router(create_feature_router(get_current_mock_user))
+    application.include_router(create_phase4c_router(get_current_mock_user))
 
     return application
 

@@ -1,96 +1,158 @@
-# StyleSense Standalone Mock API (Phases 4A & 4B — Development Only)
+# StyleSense Standalone Mock API (Phases 4A, 4B & 4C — Development Only)
 
-> **WARNING:** This mock server is strictly for **local frontend development and testing**. It uses in-memory storage and a mock-only JWT signing key (`stylesense-mock-api`). Never deploy it publicly, never use real credentials, and never expect mock cookies/tokens to work against the real backend.
+> **WARNING — DEVELOPMENT ONLY:** This standalone FastAPI mock server is strictly for **local frontend development and integration testing**. It uses volatile in-memory state, deterministic rule-based replies, fictional JSON fixtures, and a mock-only JWT signing key (`stylesense-mock-api`). Never deploy it publicly, never use real credentials, and never expect mock cookies or simulated AI/shopping results to match real production services.
 
-## 1. Why This Exists & Provisional Contract Decisions
+---
 
-Inspection of `frontend/src/services/api.js`, `frontend/src/features/auth/authApi.js`, and `frontend/src/context/AuthContext.jsx` confirmed:
-- `api.js` sets `withCredentials: true` (cookie transport, no `Authorization: Bearer` header).
-- `authApi.js` calls `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/profile`, `/auth/forgot-password`, `/auth/reset-password` under `VITE_API_BASE_URL`.
-- `authApi.js` expects `response.data.user` (`id`, `fullName`/`full_name`/`name`, `email`) and error messages in `data.message` / `data.error`.
-- The four Phase 4B frontend API client files (`frontend/src/features/styleDNA/styleDNAApi.js`, `preferences/preferencesApi.js`, `closet/closetApi.js`, and `recommendations/recommendationApi.js`) are currently empty placeholders, so the Phase 4B routes below are documented as **provisional `/api/*` contracts** aligned with the existing cookie-session setup.
+## 1. Purpose & Development-Only Limitations
 
-This mock server implements auth and Phase 4B feature routes using **HttpOnly `SameSite=Lax` cookies** carrying development-only HS256 JWTs, while remaining completely independent of `backend/` and `stylesense.db`.
+- Completely isolated from `backend/`, `ai-service/`, `stylesense.db`, Alembic migrations, and external integrations.
+- **No persistence:** All registrations, edits, closet items, generated outfits, assistant messages, wishlist updates, and calendar events live in memory (`mock_state`) and reset to seeded fixtures whenever the server restarts (`mock_state.reset()`).
+- **No real AI or external services:** Never connects to SQLite, GroqCloud, FAISS, RAG, Cloudinary, SMTP, or third-party retailers.
+- **Simulated outputs:** Generated outfits (`is_mock: true`), assistant chat turns (`[SIMULATED ASSISTANT — Mock Development Response]`), and shopping recommendations (`is_mock: true`, `is_verified: false`) are deterministic mock outputs. Product URLs and images use fictional `example.com` / SVG placeholder URLs and **INR integer minor-unit** prices (`189900` = ₹1,899.00), not live availability or retail pricing.
+- **No binary uploads or computer vision:** No real image upload, body-proportion analysis, or email reset delivery is implemented.
 
-### Differences from Real Backend (`/api/v1`)
-- Real backend runs on `http://127.0.0.1:8000` with prefix `/api/v1` and currently expects `HTTPBearer` (`GET /api/v1/users/me`).
-- Mock server runs on `http://127.0.0.1:8001` with prefix `/api` (`POST /api/auth/login`, `GET /api/style-dna`, `GET /api/closet`, etc.) so `frontend` works without modifying React source code.
-- Mock outfit generation (`POST /api/outfits/generate`) is deterministic and marks every outfit with `"is_mock": true` and `"source": "mock-deterministic-engine"` rather than calling GroqCloud, RAG, or FAISS.
-- Closet images use placeholder SVG URLs (`image_url`) with no real image upload or body-proportion AI processing.
+---
 
-## 2. Fictional Fixtures & Demo Credentials
+## 2. Fictional Demo Credentials & Seeded Fixtures
 
-Seeded in memory on startup from `mock-api/fixtures/users.json` and `mock-api/fixtures/catalogs.json`:
-- **Demo Users:**
-  - `maya.demo@example.com` (`demo-user-1`) · Password: `DemoPass!2026`
-  - `arjun.demo@example.com` (`demo-user-2`) · Password: `DemoPass!2026`
-- **Catalog Fixtures (`catalogs.json`):**
-  - 8 fictional fashion aesthetics (`id: 1..8`)
-  - 8 fictional brands (`id: 1..8`)
-  - Per-user `style_dna` and `preferences` (`budget_min`/`budget_max` in integer minor units, default currency `INR`)
-  - Seeded closet items (`id: 1..4` for `demo-user-1` with item `4` inactive; `id: 5..6` for `demo-user-2`)
-  - Pre-seeded outfits (`id: 1` for `demo-user-1`, `id: 2` for `demo-user-2`)
+Loaded into memory on startup from `mock-api/fixtures/users.json` and `mock-api/fixtures/catalogs.json`:
 
-## 3. Endpoint Reference
+| User ID | Email | Password | Seeded Data Summary |
+| --- | --- | --- | --- |
+| `demo-user-1` | `maya.demo@example.com` | `DemoPass!2026` | Style DNA, INR preferences (`150000`–`500000`), 3 active + 1 inactive closet items, 1 outfit (`#1`), 1 conversation (`#1`), wishlist (`[1, 5]`), 1 calendar event (`#1`) |
+| `demo-user-2` | `arjun.demo@example.com` | `DemoPass!2026` | Style DNA, INR preferences (`200000`–`750000`), 2 active closet items, 1 outfit (`#2`), 1 conversation (`#2`), wishlist (`[10]`), 1 calendar event (`#2`) |
 
-### Phase 4A Authentication (`/api/auth/*`)
-- `GET /health` — Server status (`mode: "mock"`, `mock: true`)
-- `POST /api/auth/register` — Register new user and set session cookie
-- `POST /api/auth/login` — Authenticate demo/registered user and set session cookie
-- `POST /api/auth/logout` — Revoke mock session and clear cookie
-- `GET /api/auth/profile` — Return current authenticated user
-- `POST /api/auth/forgot-password` & `POST /api/auth/reset-password` — Simulated password reset flow
+Shared read-only catalogs in `catalogs.json`:
+- **8** fictional fashion aesthetics (`id: 1..8`)
+- **8** fictional/sample brands (`id: 1..8`)
+- **22** fictional products (`id: 1..22`) across `top`, `bottom`, `outerwear`, `dress`, `footwear`, and `accessory` in `INR` minor units.
 
-### Phase 4B Provisional Feature Endpoints (`/api/*`)
-- **Style DNA**
-  - `GET /api/aesthetics?limit=20&offset=0` — Public paginated aesthetics catalog
-  - `GET /api/style-dna` — Retrieve authenticated user's style profile
-  - `PUT /api/style-dna` — Update `user_type`, `preferred_colors`, `style_description`, and `aesthetic_ids` (`404` on unknown aesthetic IDs)
-- **Brands & Preferences**
-  - `GET /api/brands?search=&limit=20&offset=0` — Public searchable, paginated fictional brand catalog
-  - `GET /api/preferences` — Retrieve fabric, fit, comfort, budget, and selected brands
-  - `PUT /api/preferences` — Update preferences (`422` if `budget_min < 0` or `budget_max < budget_min`)
-  - `PUT /api/preferences/brands` — Replace selected `brand_ids` (`404` on unknown brand IDs)
-- **Digital Closet**
-  - `GET /api/closet` — Filter by `category`, `color`, `fabric`, `brand_id`, `size`, `tag`, `search` + `limit`/`offset`
-  - `POST /api/closet` (`201`) — Create active closet item owned by authenticated user (`extra="forbid"`, rejects `user_id` injection)
-  - `GET /api/closet/{item_id}` — Retrieve owned active item (`404` for missing, inactive, or another user's item)
-  - `PATCH /api/closet/{item_id}` — Update owned active item
-  - `DELETE /api/closet/{item_id}` — Soft-delete (`is_active: false`)
-- **Outfit Recommendations**
-  - `GET /api/outfits?saved_only=false&occasion=&limit=20&offset=0` — List user's outfits
-  - `POST /api/outfits/generate` (`201`) — Deterministically select active closet items for `occasion` or validate explicit `clothing_item_ids` (`409` duplicate, `400` inactive, `404` missing/cross-user)
-  - `GET /api/outfits/{outfit_id}` — Retrieve owned outfit
-  - `PATCH /api/outfits/{outfit_id}` — Save/unsave, rename, update `occasion` or `clothing_item_ids`
-  - `POST /api/outfits/{outfit_id}/feedback` — Submit `rating` (`1..5`) and `comments`
+Calling `POST /api/auth/register` creates a fresh in-memory user initialized with empty Style DNA, default INR preferences, and an empty wishlist. Calling `mock_state.reset()` (used between pytest tests or on process restart) restores exact fixture state.
 
-### Example Requests (PowerShell)
+---
+
+## 3. Authentication & User Isolation
+
+Inspection of `frontend/src/services/api.js`, `frontend/src/features/auth/authApi.js`, and `frontend/src/context/AuthContext.jsx` showed that the frontend uses Axios `withCredentials: true` (cookie transport) against `/api/auth/*` and reads errors from `data.message` / `data.error`.
+
+- **Cookie-JWT transport:** `POST /api/auth/register` and `POST /api/auth/login` set an `HttpOnly`, `SameSite=Lax` cookie (`stylesense_mock_session`) containing an HS256 mock JWT (`12h` TTL). `POST /api/auth/logout` revokes the token `jti` in memory and clears the cookie.
+- **CORS:** Restricted to `http://localhost:5173` and `http://127.0.0.1:5173` with `allow_credentials=True`.
+- **Fail-closed ownership:** Every user-owned resource (`style-dna`, `preferences`, `closet`, `outfits`, `conversations`, `wishlist`, `calendar/events`) derives `user_id` strictly from the authenticated JWT, forbids `user_id`/`id` injection (`extra="forbid"` → `422`), and returns `404` when accessing another user's resource ID.
+
+---
+
+## 4. Complete Endpoint Reference (28 Unique Paths, 41 Operations, `/api` Prefix)
+
+### Health & Phase 4A Authentication
+| Method & Path | Auth | Description |
+| --- | --- | --- |
+| `GET /health` | Public | Returns `{"status": "ok", "mode": "mock", "mock": true, ...}` |
+| `POST /api/auth/register` | Public | Register user (`201` / `409` duplicate email) and set session cookie |
+| `POST /api/auth/login` | Public | Authenticate demo/registered user (`401` invalid) and set cookie |
+| `POST /api/auth/logout` | Public/Cookie | Revoke `jti` and clear session cookie |
+| `GET /api/auth/profile` | Auth | Return current authenticated user (`401` if unauthenticated) |
+| `POST /api/auth/forgot-password` | Public | Simulate reset token issuance (no email sent) |
+| `POST /api/auth/reset-password` | Public | Consume mock reset token (`400` invalid/expired) |
+
+### Phase 4B Style DNA, Preferences, Digital Closet & Outfits
+| Method & Path | Auth | Description |
+| --- | --- | --- |
+| `GET /api/aesthetics` | Public | Paginated fashion aesthetics (`limit`, `offset`) |
+| `GET /api/style-dna` | Auth | Retrieve authenticated user's Style DNA |
+| `PUT /api/style-dna` | Auth | Update `user_type`, `preferred_colors`, `style_description`, `aesthetic_ids` (`404` invalid ID) |
+| `GET /api/brands` | Public | Searchable, paginated fictional brand catalog (`search`, `limit`, `offset`) |
+| `GET /api/preferences` | Auth | Retrieve fabric, fit, comfort, INR budget, and selected brands |
+| `PUT /api/preferences` | Auth | Update preferences (`422` negative budget or `budget_max < budget_min`) |
+| `PUT /api/preferences/brands` | Auth | Replace selected `brand_ids` (`404` invalid brand ID) |
+| `GET /api/closet` | Auth | List active closet items (`category`, `color`, `fabric`, `brand_id`, `size`, `tag`, `search`, `limit`, `offset`) |
+| `POST /api/closet` | Auth | Create active closet item (`201`) |
+| `GET /api/closet/{item_id}` | Auth | Get owned active closet item (`404` inactive/cross-user) |
+| `PATCH /api/closet/{item_id}` | Auth | Update owned active closet item |
+| `DELETE /api/closet/{item_id}` | Auth | Soft-delete item (`is_active: false`) |
+| `GET /api/outfits` | Auth | List user's outfits (`saved_only`, `occasion`, `limit`, `offset`) |
+| `POST /api/outfits/generate` | Auth | Deterministically assemble outfit (`201`, `is_mock: true`) or validate explicit `clothing_item_ids` (`409` duplicate, `400` inactive, `404` cross-user) |
+| `GET /api/outfits/{outfit_id}` | Auth | Get owned outfit (`404` cross-user) |
+| `PATCH /api/outfits/{outfit_id}` | Auth | Save/unsave, rename, update `occasion` or `clothing_item_ids` |
+| `POST /api/outfits/{outfit_id}/feedback` | Auth | Submit rating (`1..5`) and optional `comments` |
+
+### Phase 4C Assistant, Shopping, Wishlist & Outfit Calendar (Provisional Contracts)
+*(Frontend files `assistantApi.js`, `shoppingApi.js`, and `calendarApi.js` are empty placeholders, so these routes follow `docs/api-contracts.md` under `/api`.)*
+
+| Method & Path | Auth | Description |
+| --- | --- | --- |
+| `GET /api/conversations` | Auth | List owned conversations (`limit`, `offset`) |
+| `POST /api/conversations` | Auth | Create conversation (`201`) |
+| `GET /api/conversations/{conversation_id}` | Auth | Get owned conversation metadata + message list (`404` cross-user) |
+| `DELETE /api/conversations/{conversation_id}` | Auth | Delete owned conversation (`404` cross-user) |
+| `GET /api/conversations/{conversation_id}/messages` | Auth | Paginated chronological message history |
+| `POST /api/conversations/{conversation_id}/messages` | Auth | Submit non-empty user message (`422` blank) → returns simulated context-aware reply (`201`, `is_mock: true`) |
+| `GET /api/products` | Public | Filter catalog by `category`, `brand_id`, `search`, `min_price`, `max_price`, `currency`, `limit`, `offset` (`422` if `max_price < min_price`) |
+| `GET /api/products/recommendations` | Auth | Deterministic personalized product ranking using user preferences & budget (`is_mock: true`) |
+| `GET /api/products/{product_id}` | Public | Retrieve single fictional product (`404` missing) |
+| `GET /api/wishlist` | Auth | List authenticated user's saved products (`limit`, `offset`) |
+| `POST /api/wishlist/{product_id}` | Auth | Add product (`201`, `409` duplicate, `404` invalid product) |
+| `DELETE /api/wishlist/{product_id}` | Auth | Remove product from user's wishlist (`404` if missing/not wishlisted) |
+| `GET /api/calendar/events` | Auth | List owned calendar events (`start_date`, `end_date`, `occasion`, `limit`, `offset`; `422` reversed dates) |
+| `POST /api/calendar/events` | Auth | Create calendar event linked to owned `outfit_id` (`201`; `422` invalid ISO date; `404` missing/cross-user outfit) |
+| `GET /api/calendar/events/{event_id}` | Auth | Get owned calendar event (`404` cross-user) |
+| `PATCH /api/calendar/events/{event_id}` | Auth | Update owned event or re-link owned `outfit_id` |
+| `DELETE /api/calendar/events/{event_id}` | Auth | Delete owned event (`404` cross-user) |
+
+---
+
+## 5. Request & Response Examples (Windows PowerShell)
 
 ```powershell
-# 1. Login and preserve cookie session in $session
-Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/auth/login" `
-  -Method Post `
-  -ContentType "application/json" `
+# 1. Authenticate and keep session cookie
+$login = Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/auth/login" `
+  -Method Post -ContentType "application/json" `
   -Body '{"email":"maya.demo@example.com","password":"DemoPass!2026"}' `
   -SessionVariable session
 
-# 2. Update Style DNA
-Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/style-dna" `
-  -Method Put `
-  -ContentType "application/json" `
-  -Body '{"user_type":"individual","preferred_colors":["ivory","sage"],"style_description":"Clean linen layers","aesthetic_ids":[1,4]}' `
-  -WebSession $session
+# 2. Ask the simulated fashion assistant a question
+$conv = Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/conversations" `
+  -Method Post -ContentType "application/json" `
+  -Body '{"title":"Workwear check"}' -WebSession $session
 
-# 3. Generate a deterministic mock outfit
-Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/outfits/generate" `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"occasion":"office","max_items":3,"is_saved":true}' `
+Invoke-RestMethod -Uri ("http://127.0.0.1:8001/api/conversations/" + $conv.id + "/messages") `
+  -Method Post -ContentType "application/json" `
+  -Body '{"content":"Which color combination suits office comfort?"}' `
+  -WebSession $session
+# Response includes:
+# {
+#   "conversation_id": 2,
+#   "user_message": { "role": "user", ... },
+#   "assistant_message": { "role": "assistant", "content": "[SIMULATED ASSISTANT — Mock Development Response] ...", "is_mock": true },
+#   "is_mock": true,
+#   "source": "mock-simulated-assistant"
+# }
+
+# 3. Get personalized fictional shopping recommendations & add #2 to wishlist
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/products/recommendations?limit=3" -WebSession $session
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/wishlist/2" -Method Post -WebSession $session
+
+# 4. Schedule owned outfit #1 on the Outfit Calendar
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/calendar/events" `
+  -Method Post -ContentType "application/json" `
+  -Body '{"outfit_id":1,"title":"Client Coffee","event_date":"2026-12-22","occasion":"work","notes":"Smart-casual"}' `
   -WebSession $session
 ```
 
-## 4. Starting the Mock API (Windows PowerShell)
+---
 
+## 6. Known Differences from the Intended Real Backend (`/api/v1`)
+
+1. **Prefix & Port:** Real backend targets `http://127.0.0.1:8000/api/v1` with `Authorization: Bearer <token>`; mock API runs on `http://127.0.0.1:8001/api` with `HttpOnly` cookie JWTs so `frontend/` works without edits.
+2. **Auth Routes:** Real backend currently exposes `GET /api/v1/users/me` (`HTTPBearer`) without full `/api/v1/auth/*` cookie routes yet; mock API exposes `/api/auth/{register,login,logout,profile,forgot-password,reset-password}`.
+3. **Products Demo Flag:** Real `GET /api/v1/products` hides demo items unless `include_demo=true` in `APP_ENV=development`; mock `GET /api/products` always serves the 22 fictional catalog items with `"is_mock": true` and `"is_verified": false`.
+4. **AI Assistant & Recommendations:** Real backend will use GroqCloud + RAG + FAISS + Cloudinary/SQLite persistence; mock API uses deterministic in-memory selection and template synthesis.
+
+---
+
+## 7. Startup, Frontend Integration, Testing & Switching Back
+
+### Start Mock API (Windows PowerShell)
 From the repository root using the existing backend virtual environment (no extra installs needed):
 
 ```powershell
@@ -99,38 +161,33 @@ Push-Location mock-api
 Pop-Location
 ```
 
-- Health check: `http://127.0.0.1:8001/health`
-- Swagger UI: `http://127.0.0.1:8001/docs`
+- Health: `http://127.0.0.1:8001/health`
+- Interactive Swagger docs: `http://127.0.0.1:8001/docs`
 
-## 5. Connecting the React Frontend
-
-Create `frontend/.env.local` (gitignored by `*.local` or `.env.*`):
+### Connect React Frontend
+Create `frontend/.env.local` (gitignored):
 
 ```env
 VITE_API_BASE_URL=http://127.0.0.1:8001/api
 VITE_ENABLE_DEV_AUTH_MOCK=false
 ```
 
-Start Vite from `frontend/` and **open the app using `127.0.0.1`** so the browser hostname matches `127.0.0.1:8001` for `SameSite=Lax` cookie delivery:
+Start Vite from `frontend/` and **open `http://127.0.0.1:5173`** (matching `127.0.0.1` on port `8001` for `SameSite=Lax` cookies):
 
 ```powershell
 npm run dev -- --host 127.0.0.1
 ```
 
-Open: `http://127.0.0.1:5173`
-
-## 6. Switching Back to the Real Backend
-
-1. Stop the mock server (`Ctrl+C`).
-2. Remove `frontend/.env.local` (or set `VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1` once real backend routes are ready).
-3. Restart Vite (`npm run dev`).
-
-## 7. Running Focused Mock Tests
-
+### Run All Focused Mock API Tests
 From the repository root:
 
 ```powershell
 Push-Location mock-api
-..\backend\.venv\Scripts\python.exe -m pytest tests/test_auth.py tests/test_features.py -v
+..\backend\.venv\Scripts\python.exe -m pytest tests -v
 Pop-Location
 ```
+
+### Switch Back to the Real Backend When Available
+1. Stop the mock server (`Ctrl+C`).
+2. Delete `frontend/.env.local` or set `VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1` (once frontend Bearer/auth alignment with `/api/v1` is finalized).
+3. Start the real backend (`uvicorn app.main:app --host 127.0.0.1 --port 8000` inside `backend/`) and restart Vite (`npm run dev`).
