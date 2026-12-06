@@ -33,7 +33,8 @@ The liveness endpoint is `GET http://127.0.0.1:8000/health`.
 `POST /assistant/chat` is intended for the Flask backend and requires the
 `X-AI-Service-Secret` header. It accepts a current user message, optional
 StyleSense context, and up to the configured number of prior user/assistant
-turns:
+turns. The Flask route currently forwards message and history; the backend can
+add authenticated Style DNA and closet context when its data services are ready:
 
 ```json
 {
