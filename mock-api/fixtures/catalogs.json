@@ -1,0 +1,158 @@
+{
+  "aesthetics": [
+    { "id": 1, "name": "Minimalist", "description": "Clean silhouettes and neutral palettes.", "image_url": "https://example.com/aesthetics/minimalist.jpg" },
+    { "id": 2, "name": "Streetwear", "description": "Relaxed layers and sneaker-focused styling.", "image_url": "https://example.com/aesthetics/streetwear.jpg" },
+    { "id": 3, "name": "Old Money", "description": "Tailored heritage staples and muted tones.", "image_url": "https://example.com/aesthetics/old-money.jpg" },
+    { "id": 4, "name": "Casual", "description": "Comfortable everyday wardrobe essentials.", "image_url": "https://example.com/aesthetics/casual.jpg" },
+    { "id": 5, "name": "Smart Casual", "description": "Polished yet approachable work-to-weekend pieces.", "image_url": "https://example.com/aesthetics/smart-casual.jpg" },
+    { "id": 6, "name": "Formal", "description": "Structured tailoring and occasionwear.", "image_url": "https://example.com/aesthetics/formal.jpg" },
+    { "id": 7, "name": "Classic", "description": "Timeless cuts built around enduring basics.", "image_url": "https://example.com/aesthetics/classic.jpg" },
+    { "id": 8, "name": "Contemporary", "description": "Modern architectural shapes and balanced layering.", "image_url": "https://example.com/aesthetics/contemporary.jpg" }
+  ],
+  "brands": [
+    { "id": 1, "name": "Fabindia", "website": "https://example.com/brands/fabindia", "logo_url": "https://example.com/logos/fabindia.png" },
+    { "id": 2, "name": "Zara", "website": "https://example.com/brands/zara", "logo_url": "https://example.com/logos/zara.png" },
+    { "id": 3, "name": "Uniqlo", "website": "https://example.com/brands/uniqlo", "logo_url": "https://example.com/logos/uniqlo.png" },
+    { "id": 4, "name": "H&M", "website": "https://example.com/brands/hm", "logo_url": "https://example.com/logos/hm.png" },
+    { "id": 5, "name": "Mango", "website": "https://example.com/brands/mango", "logo_url": "https://example.com/logos/mango.png" },
+    { "id": 6, "name": "Levi's", "website": "https://example.com/brands/levis", "logo_url": "https://example.com/logos/levis.png" },
+    { "id": 7, "name": "Nike", "website": "https://example.com/brands/nike", "logo_url": "https://example.com/logos/nike.png" },
+    { "id": 8, "name": "Westside", "website": "https://example.com/brands/westside", "logo_url": "https://example.com/logos/westside.png" }
+  ],
+  "style_dna": {
+    "demo-user-1": {
+      "user_type": "Creative Professional",
+      "preferred_colors": ["ivory", "olive", "terracotta"],
+      "style_description": "Relaxed minimalist layers with breathable natural textiles.",
+      "aesthetic_ids": [1, 5]
+    },
+    "demo-user-2": {
+      "user_type": "Tech Founder",
+      "preferred_colors": ["navy", "charcoal", "white"],
+      "style_description": "Clean smart-casual essentials with everyday comfort.",
+      "aesthetic_ids": [5, 7]
+    }
+  },
+  "preferences": {
+    "demo-user-1": {
+      "preferred_fabrics": ["linen", "cotton"],
+      "preferred_fit": "relaxed",
+      "comfort_preferences": { "breathability": "high", "stretch": "medium" },
+      "budget_min": 150000,
+      "budget_max": 500000,
+      "currency": "INR",
+      "brand_ids": [1, 3, 5]
+    },
+    "demo-user-2": {
+      "preferred_fabrics": ["cotton", "merino"],
+      "preferred_fit": "tailored",
+      "comfort_preferences": { "breathability": "high", "wrinkle_resistance": "high" },
+      "budget_min": 200000,
+      "budget_max": 750000,
+      "currency": "INR",
+      "brand_ids": [3, 6, 7]
+    }
+  },
+  "closet_items": [
+    {
+      "id": 1,
+      "user_id": "demo-user-1",
+      "name": "Ivory Linen Shirt",
+      "category": "top",
+      "color": "ivory",
+      "fabric": "linen",
+      "brand_id": 3,
+      "size": "M",
+      "image_url": "https://example.com/closet/ivory-linen-shirt.jpg",
+      "tags": ["work", "breathable", "casual"],
+      "is_active": true
+    },
+    {
+      "id": 2,
+      "user_id": "demo-user-1",
+      "name": "Olive Tailored Trousers",
+      "category": "bottom",
+      "color": "olive",
+      "fabric": "cotton",
+      "brand_id": 5,
+      "size": "M",
+      "image_url": "https://example.com/closet/olive-trousers.jpg",
+      "tags": ["work", "smart-casual"],
+      "is_active": true
+    },
+    {
+      "id": 3,
+      "user_id": "demo-user-1",
+      "name": "Tan Woven Loafers",
+      "category": "footwear",
+      "color": "tan",
+      "fabric": "leather",
+      "brand_id": 8,
+      "size": "39",
+      "image_url": "https://example.com/closet/tan-loafers.jpg",
+      "tags": ["work", "festive"],
+      "is_active": true
+    },
+    {
+      "id": 4,
+      "user_id": "demo-user-1",
+      "name": "Retired Grey Tee",
+      "category": "top",
+      "color": "grey",
+      "fabric": "cotton",
+      "brand_id": 4,
+      "size": "M",
+      "image_url": "https://example.com/closet/retired-tee.jpg",
+      "tags": ["casual"],
+      "is_active": false
+    },
+    {
+      "id": 5,
+      "user_id": "demo-user-2",
+      "name": "Crisp White Oxford",
+      "category": "top",
+      "color": "white",
+      "fabric": "cotton",
+      "brand_id": 3,
+      "size": "L",
+      "image_url": "https://example.com/closet/white-oxford.jpg",
+      "tags": ["work", "classic"],
+      "is_active": true
+    },
+    {
+      "id": 6,
+      "user_id": "demo-user-2",
+      "name": "Navy Chino Trousers",
+      "category": "bottom",
+      "color": "navy",
+      "fabric": "cotton",
+      "brand_id": 6,
+      "size": "32",
+      "image_url": "https://example.com/closet/navy-chinos.jpg",
+      "tags": ["work", "smart-casual"],
+      "is_active": true
+    }
+  ],
+  "outfits": [
+    {
+      "id": 1,
+      "user_id": "demo-user-1",
+      "name": "Studio Morning Look",
+      "occasion": "work",
+      "clothing_item_ids": [1, 2, 3],
+      "ai_reasoning": "[MOCK] Breathable ivory linen paired with olive trousers and loafers.",
+      "is_saved": true,
+      "feedback": { "rating": 5, "comments": "Great all-day comfort." }
+    },
+    {
+      "id": 2,
+      "user_id": "demo-user-2",
+      "name": "Founder Smart Casual",
+      "occasion": "work",
+      "clothing_item_ids": [5, 6],
+      "ai_reasoning": "[MOCK] Crisp Oxford shirt balanced with navy chinos.",
+      "is_saved": true,
+      "feedback": null
+    }
+  ]
+}

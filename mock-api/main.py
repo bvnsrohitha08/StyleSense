@@ -22,6 +22,7 @@ from auth import (  # noqa: E402
     verify_mock_jwt,
     verify_password,
 )
+from features import create_feature_router  # noqa: E402
 from state import MockUser, mock_state  # noqa: E402
 
 ALLOWED_FRONTEND_ORIGINS = [
@@ -249,6 +250,8 @@ def create_mock_app() -> FastAPI:
         return {
             "message": "Your password has been updated. You can now sign in with your new password."
         }
+
+    application.include_router(create_feature_router(get_current_mock_user))
 
     return application
 
