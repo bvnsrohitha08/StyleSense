@@ -1,0 +1,14 @@
+[
+  {
+    "id": "demo-user-1",
+    "full_name": "Maya Demo",
+    "email": "maya.demo@example.com",
+    "demo_key": "DemoPass!2026"
+  },
+  {
+    "id": "demo-user-2",
+    "full_name": "Arjun Demo",
+    "email": "arjun.demo@example.com",
+    "demo_key": "DemoPass!2026"
+  }
+]
