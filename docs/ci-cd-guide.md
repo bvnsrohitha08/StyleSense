@@ -4,12 +4,12 @@ This document explains how the `StyleSense CI` GitHub Actions workflow works, ho
 
 ## 1. Purpose of the CI Workflow
 
-Defined in `.github/workflows/ci.yml`, `StyleSense CI` automatically validates backend database integrity, Alembic migration parity, FastAPI database integration, AI/RAG database contracts, and frontend lint/build health on every pull request and push—without requiring production secrets, GroqCloud API keys, or local `.db` files.
+Defined in `.github/workflows/ci.yml`, `StyleSense CI` automatically validates backend database integrity, Alembic migration parity, FastAPI database integration, AI/RAG database contracts, frontend lint/build health, and standalone mock API regression tests on every pull request and push—without requiring production secrets, GroqCloud API keys, or local `.db` files.
 
 ## 2. Workflow Triggers
 
 - **Pull requests** targeting `main`
-- **Pushes** to `main`, `feature/devops-ci`, `feature/database`, `feature/frontend`, and `feature/backend-migration`
+- **Pushes** to `main`, `feature/devops-ci`, `feature/database`, `feature/frontend`, `feature/backend-migration`, `feature/mock-api`, and `feature/mock-api-ci`
 - **Manual trigger** via `workflow_dispatch` in the GitHub Actions UI
 
 `concurrency` cancels superseded in-progress runs for the same PR or branch ref, and top-level `permissions` are restricted to `contents: read`. `pull_request_target` is intentionally **not** used.
@@ -51,7 +51,7 @@ Runs on `ubuntu-latest` (`working-directory: frontend`, 10-minute timeout):
 
 ## 6. Inspecting Results & Troubleshooting
 
-- **Viewing results:** Open the **Actions** tab on GitHub, select **StyleSense CI**, and inspect the separate `Backend & Database Verification` and `Frontend Lint & Build` jobs.
+- **Viewing results:** Open the **Actions** tab on GitHub, select **StyleSense CI**, and inspect the separate `Backend & Database Verification` `Frontend Lint & Build`, and `Mock API Verification` jobs.
 - **Inspecting failures:** Click the failed job and expand the failing step (`verify_all`, `alembic check`, `npm run lint`, or `npm run build`).
 - **Common failures:**
   - `alembic check` fails: a model change was made without generating a migration (`python -m alembic revision --autogenerate -m "..."`).
@@ -83,3 +83,49 @@ When opening a PR targeting `main`, GitHub pre-fills `.github/pull_request_templ
 
 - **CI is not deployment:** Passing `StyleSense CI` does **not** deploy the app, merge branches, or verify production hosting.
 - **Unverified external integrations:** Passing CI does **not** prove real JWT authentication, live GroqCloud responses, real FAISS vector indexing, Cloudinary uploads, or full frontend-to-backend E2E integration (recommended for future integration testing once teammate modules are merged).
+
+
+## 10. Mock API Verification
+
+The independent mock-api CI job verifies the standalone development mock server without starting the real backend, database, or AI service.
+
+### Configuration
+
+- Runner: ubuntu-latest
+- Python: 3.14
+- Working directory: mock-api
+- Timeout: 10 minutes
+- Dependencies: mock-api/requirements.txt
+- Dependency verification: python -m pip check
+- Tests: python -m pytest tests/ -v --tb=short
+
+### Test Coverage
+
+- JWT authentication and session handling.
+- Registration, login, logout and authorization.
+- Frontend CORS configuration.
+- Style DNA, aesthetics, brands and preferences.
+- Digital closet CRUD and user isolation.
+- Simulated outfit recommendations and feedback.
+- Simulated fashion assistant conversations.
+- Shopping recommendations and wishlist operations.
+- Outfit calendar management.
+
+The initial baseline consists of 16 reported passing tests.
+
+### Local Verification
+
+From the repository root, run:
+
+    cd mock-api
+    ..\backend\.venv\Scripts\python.exe -m pytest tests/ -v
+
+### Independence and Limitations
+
+The mock API uses fictional fixtures and in-memory state.
+
+No production secrets, SQLite database, GroqCloud, FAISS, Cloudinary, or external AI services are required.
+
+Passing mock API tests does not establish production backend compatibility, real AI quality, or full frontend integration.
+
+The mock API remains a development-only service.
