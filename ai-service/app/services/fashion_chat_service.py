@@ -8,6 +8,7 @@ from app.llm.groq_client import AIConfigurationError
 from app.llm.model_registry import CHAT_MODEL
 from app.llm.text_model import generate_text
 from app.schemas.chat import FashionChatRequest
+from app.rag.rag_pipeline import build_retrieved_context, get_rag_pipeline
 
 logger = logging.getLogger(__name__)
 PROMPT_PATH = AI_SERVICE_ROOT / "app" / "prompts" / "fashion_assistant.txt"
@@ -17,7 +18,7 @@ class AIProviderError(RuntimeError):
     """Raised when Groq fails or returns no usable text."""
 
 
-def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str]:
+def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str, list[dict[str, object]]]:
     system_prompt = PROMPT_PATH.read_text(encoding="utf-8").strip()
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
 
@@ -37,7 +38,16 @@ def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str]:
             }
         )
 
-    for excerpt in request.knowledge_context:
+    try:
+        retrieved = get_rag_pipeline().retrieve(request.message)
+    except Exception as exc:
+        logger.error("Fashion knowledge retrieval failed (%s)", type(exc).__name__)
+        raise AIProviderError("Fashion knowledge retrieval is unavailable") from exc
+    rag_context = build_retrieved_context(retrieved)
+    all_excerpts = [*request.knowledge_context]
+    if rag_context:
+        all_excerpts.append(rag_context)
+    for excerpt in all_excerpts:
         messages.append(
             {
                 "role": "system",
@@ -60,4 +70,13 @@ def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str]:
 
     if not reply:
         raise AIProviderError("Groq returned an empty response")
-    return reply, CHAT_MODEL
+    sources = [
+        {
+            "title": str(item["title"]),
+            "source": str(item["source"]),
+            "chunk_index": int(item["chunk_index"]),
+            "score": float(item["score"]),
+        }
+        for item in retrieved
+    ]
+    return reply, CHAT_MODEL, sources

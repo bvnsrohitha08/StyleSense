@@ -17,7 +17,7 @@ router = APIRouter(prefix="/assistant", tags=["AI assistant"])
 )
 def chat(request: FashionChatRequest) -> FashionChatResponse:
     try:
-        reply, model = generate_fashion_reply(request)
+        reply, model, sources = generate_fashion_reply(request)
     except AIConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -28,4 +28,4 @@ def chat(request: FashionChatRequest) -> FashionChatResponse:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI provider is temporarily unavailable",
         ) from exc
-    return FashionChatResponse(reply=reply, model=model)
+    return FashionChatResponse(reply=reply, model=model, sources=sources)

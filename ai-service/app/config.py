@@ -17,5 +17,28 @@ GROQ_CHAT_MODEL = os.getenv(
 ).strip()
 GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "30"))
 AI_SERVICE_SECRET = os.getenv("AI_SERVICE_SECRET", "").strip()
+AI_EMBEDDING_MODEL = os.getenv(
+    "AI_EMBEDDING_MODEL",
+    "BAAI/bge-small-en-v1.5",
+).strip()
+
+
+def _service_path(name: str, default: Path) -> Path:
+    configured = Path(os.getenv(name, str(default)))
+    return (configured if configured.is_absolute() else AI_SERVICE_ROOT / configured).resolve()
+
+
+RAG_INDEX_DIR = _service_path(
+    "RAG_INDEX_DIR",
+    AI_SERVICE_ROOT / "data" / "vector_store" / "shared",
+)
+RAG_DOCUMENTS_DIR = _service_path(
+    "RAG_DOCUMENTS_DIR",
+    AI_SERVICE_ROOT / "data" / "knowledge",
+)
+RAG_CHUNK_SIZE = int(os.getenv("RAG_CHUNK_SIZE", "900"))
+RAG_CHUNK_OVERLAP = int(os.getenv("RAG_CHUNK_OVERLAP", "140"))
+RAG_TOP_K = int(os.getenv("RAG_TOP_K", "5"))
+RAG_MIN_SCORE = float(os.getenv("RAG_MIN_SCORE", "0.25"))
 MAX_MESSAGE_CHARS = 4000
 MAX_HISTORY_TURNS = 20
