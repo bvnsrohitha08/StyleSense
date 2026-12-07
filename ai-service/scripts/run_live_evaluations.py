@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import mimetypes
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,10 +15,14 @@ from time import perf_counter
 from app.config import AI_SERVICE_ROOT, GROQ_API_KEY, VISION_MAX_IMAGE_BYTES
 from app.schemas.chat import FashionChatRequest
 from app.services.fashion_chat_service import generate_fashion_reply
+from app.schemas.recommendations import OutfitRecommendationRequest
+from app.services.outfit_recommendation_service import recommend_outfits
 from app.services.vision_service import analyze_image
 from app.utils.image_input import validate_image_reference
 
 CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "assistant_quality_cases.json"
+VISION_CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "vision_image_cases.json"
+OUTFIT_CASE_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "outfit_recommendation_case.json"
 RESULTS_DIR = AI_SERVICE_ROOT / "data" / "evaluation" / "results"
 
 
@@ -37,6 +42,12 @@ def _run_text_case(case: dict) -> dict:
     request = FashionChatRequest(message=case["message"], user_context=case.get("user_context", {}))
     started = perf_counter()
     reply, model, sources = generate_fashion_reply(request, metrics_callback=metrics.update)
+    lowered_reply = reply.casefold()
+    automatic_flags = [
+        phrase
+        for phrase in case.get("watch_phrases", [])
+        if phrase.casefold() in lowered_reply
+    ]
     return {
         "id": case["id"],
         "model": model,
@@ -45,11 +56,17 @@ def _run_text_case(case: dict) -> dict:
         "end_to_end_seconds": round(perf_counter() - started, 4),
         "provider_metrics": metrics,
         "review_criteria": case["review_criteria"],
+        "automatic_flags": automatic_flags,
         "human_review": "pending",
     }
 
 
 def _run_vision_case(image_path: Path) -> dict:
+    manifest_cases = json.loads(VISION_CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    expected_case = next(
+        (item for item in manifest_cases if item["image_file"] == image_path.name),
+        None,
+    )
     metrics: dict[str, int | float | None] = {}
     started = perf_counter()
     response = analyze_image(
@@ -57,26 +74,133 @@ def _run_vision_case(image_path: Path) -> dict:
         _image_data_url(image_path),
         metrics_callback=metrics.update,
     )
+    response_items = [item.model_dump() for item in response.items]
     return {
+        "id": expected_case["id"] if expected_case else image_path.name,
         "model": response.model,
-        "response": response.model_dump(exclude={"model"}),
+        "response": {
+            "description": response.description,
+            "items": response_items,
+            "uncertainties": response.uncertainties,
+        },
+        "expected_visible_items": expected_case["expected_visible_items"] if expected_case else None,
+        "synthetic_label_matches": (
+            _score_visible_items(expected_case["expected_visible_items"], response_items)
+            if expected_case
+            else None
+        ),
         "end_to_end_seconds": round(perf_counter() - started, 4),
         "provider_metrics": metrics,
         "human_review": "pending; compare with visible evidence and do not infer personal attributes",
     }
 
 
+def _run_outfit_case() -> dict:
+    case = json.loads(OUTFIT_CASE_PATH.read_text(encoding="utf-8"))
+    request = OutfitRecommendationRequest.model_validate(case["request"])
+    allowed_ids = {item.item_id for item in request.wardrobe_items}
+    metrics: dict[str, int | float | None] = {}
+    started = perf_counter()
+    response = recommend_outfits(request, metrics_callback=metrics.update)
+    serialized = response.model_dump()
+    returned_ids = [item_id for outfit in serialized["outfits"] for item_id in outfit["item_ids"]]
+    combined_rationale = " ".join(outfit["rationale"] for outfit in serialized["outfits"]).casefold()
+    automatic_flags = [
+        phrase
+        for phrase in case.get("watch_phrases", [])
+        if phrase.casefold() in combined_rationale
+    ]
+    return {
+        "id": case["id"],
+        "model": response.model,
+        "outfits": serialized["outfits"],
+        "sources": serialized["sources"],
+        "wardrobe_item_ids": sorted(allowed_ids),
+        "returned_ids_are_authorized": set(returned_ids).issubset(allowed_ids),
+        "automatic_flags": automatic_flags,
+        "all_returned_ids": returned_ids,
+        "review_criteria": case["review_criteria"],
+        "end_to_end_seconds": round(perf_counter() - started, 4),
+        "provider_metrics": metrics,
+        "human_review": "pending",
+    }
+
+
+def _normalize_label(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+
+
+def _score_visible_items(expected: list[dict], predicted: list[dict]) -> dict[str, int | float]:
+    """Report only alias-based category/color matches for the tiny synthetic set."""
+    used_predictions: set[int] = set()
+    category_matches = 0
+    color_matches = 0
+    joint_matches = 0
+    for target in expected:
+        target_categories = {
+            _normalize_label(value)
+            for value in [target["category"], *target.get("category_aliases", [])]
+        }
+        target_colors = {
+            _normalize_label(value)
+            for value in [target["visible_color"], *target.get("color_aliases", [])]
+        }
+        matched_index = None
+        has_category = has_color = False
+        for index, item in enumerate(predicted):
+            if index in used_predictions:
+                continue
+            category = _normalize_label(item.get("category", ""))
+            color = _normalize_label(item.get("visible_color", ""))
+            category_ok = any(alias in category or category in alias for alias in target_categories)
+            color_ok = any(alias in color or color in alias for alias in target_colors)
+            if category_ok:
+                has_category = True
+            if color_ok:
+                has_color = True
+            if category_ok and color_ok:
+                matched_index = index
+                break
+        category_matches += int(has_category)
+        color_matches += int(has_color)
+        if matched_index is not None:
+            joint_matches += 1
+            used_predictions.add(matched_index)
+    expected_count = len(expected)
+    return {
+        "expected_item_count": expected_count,
+        "predicted_item_count": len(predicted),
+        "category_matches": category_matches,
+        "color_matches": color_matches,
+        "joint_item_matches": joint_matches,
+        "extra_prediction_count": max(0, len(predicted) - joint_matches),
+        "joint_match_rate": round(joint_matches / expected_count, 3) if expected_count else 0.0,
+        "scope": "synthetic alias-based sanity metric; not real-world accuracy",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image", type=Path, help="optional consented JPEG/PNG/WebP image for Qwen")
+    parser.add_argument(
+        "--image",
+        type=Path,
+        action="append",
+        help="optional consented or checked-in JPEG/PNG/WebP image for Qwen (repeat for multiple images)",
+    )
+    parser.add_argument("--vision-only", action="store_true", help="skip the text cases and only evaluate supplied images")
+    parser.add_argument("--outfit-only", action="store_true", help="run only the structured wardrobe recommendation case")
     args = parser.parse_args()
     if not GROQ_API_KEY:
         print("GROQ_API_KEY is not configured. Set it in ai-service/.env locally; do not pass it on the command line.", file=sys.stderr)
         return 2
-    if args.image is not None and not args.image.expanduser().is_file():
-        parser.error("--image must refer to an existing local image file")
+    if args.image and any(not image.expanduser().is_file() for image in args.image):
+        parser.error("each --image must refer to an existing local image file")
+    if args.vision_only and not args.image:
+        parser.error("--vision-only requires at least one --image")
 
-    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    if args.vision_only and args.outfit_only:
+        parser.error("--vision-only and --outfit-only cannot be combined")
+    cases = [] if args.vision_only or args.outfit_only else json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
     text_results: list[dict] = []
     failed = False
     for case in cases:
@@ -88,20 +212,35 @@ def main() -> int:
         text_results.append(result)
         print(f"text {case['id']}: {'ok' if 'response' in result else result['error_type']}")
 
-    vision_result = None
-    if args.image is not None:
+    vision_results: list[dict] = []
+    for image in args.image or []:
         try:
-            vision_result = _run_vision_case(args.image.expanduser().resolve())
-            print("vision Qwen: ok; human review pending")
+            result = _run_vision_case(image.expanduser().resolve())
+            print(f"vision {result['id']}: ok; human review pending")
         except Exception as exc:
-            vision_result = {"error_type": type(exc).__name__, "human_review": "failed live call"}
+            result = {"image_file": image.name, "error_type": type(exc).__name__, "human_review": "failed live call"}
             failed = True
-            print(f"vision Qwen: {type(exc).__name__}")
+            print(f"vision {image.name}: {type(exc).__name__}")
+        vision_results.append(result)
+
+    outfit_results: list[dict] = []
+    if not args.vision_only:
+        try:
+            result = _run_outfit_case()
+            if not result["returned_ids_are_authorized"]:
+                raise ValueError("recommendation returned a wardrobe ID outside the supplied set")
+            print(f"outfit {result['id']}: ok; human review pending")
+        except Exception as exc:
+            result = {"id": "wardrobe-outfit-recommendation", "error_type": type(exc).__name__, "human_review": "failed live call"}
+            failed = True
+            print(f"outfit recommendation: {type(exc).__name__}")
+        outfit_results.append(result)
 
     report = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "text_cases": text_results,
-        "vision_case": vision_result,
+        "vision_cases": vision_results,
+        "outfit_recommendation_cases": outfit_results,
         "review_status": "pending human review; no automatic quality score is assigned",
     }
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

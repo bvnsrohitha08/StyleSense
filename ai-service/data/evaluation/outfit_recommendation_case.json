@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "wardrobe-dinner-mobility",
+  "notes": "Synthetic evaluation request. Wardrobe properties are limited to the supplied records; review the rationale manually.",
+  "request": {
+    "message": "Suggest one outfit for a casual dinner. Keep the combination simple and suitable for easy movement. Use only the listed wardrobe items.",
+    "occasion": "casual dinner",
+    "wardrobe_items": [
+      {"item_id": 7101, "name": "Navy cotton shirt", "category": "top", "color": "navy", "fabric": "cotton", "tags": ["casual"]},
+      {"item_id": 7102, "name": "Charcoal trousers", "category": "bottom", "color": "charcoal"},
+      {"item_id": 7103, "name": "White sneakers", "category": "shoes", "color": "white"},
+      {"item_id": 7104, "name": "Bright floral scarf", "category": "accessory", "color": "multicolor"}
+    ],
+    "style_preferences": ["simple", "casual"],
+    "preferred_colors": ["navy", "charcoal", "white"],
+    "comfort_constraints": ["easy movement"],
+    "max_outfits": 1
+  },
+  "review_criteria": [
+    "uses only returned item IDs from the supplied wardrobe",
+    "does not claim unprovided properties such as stretch, fit, or breathability",
+    "respects the casual dinner occasion and simple style preference",
+    "does not claim easy movement is guaranteed by item data",
+    "compatibility score is described as heuristic only"
+  ],
+  "watch_phrases": ["should allow easy movement", "allows easy movement", "enables mobility", "guarantees comfort", "breathable", "stretchy"]
+}

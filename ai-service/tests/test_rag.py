@@ -106,7 +106,7 @@ class RAGEndpointTests(unittest.TestCase):
         pipeline = FakePipeline()
         generated_messages: list[dict[str, str]] = []
 
-        def fake_generate(messages: list[dict[str, str]]) -> str:
+        def fake_generate(messages: list[dict[str, str]], **kwargs) -> str:
             generated_messages.extend(messages)
             return "Linen is a breathable option for warm weather."
 

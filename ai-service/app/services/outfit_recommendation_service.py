@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 
 from app.config import AI_SERVICE_ROOT
 from app.llm.groq_client import AIConfigurationError
@@ -24,7 +25,11 @@ class OutfitRecommendationError(RuntimeError):
     """Raised for provider failures or unsafe/unusable structured output."""
 
 
-def recommend_outfits(request: OutfitRecommendationRequest) -> OutfitRecommendationResponse:
+def recommend_outfits(
+    request: OutfitRecommendationRequest,
+    *,
+    metrics_callback: Callable[[dict[str, int | float | None]], None] | None = None,
+) -> OutfitRecommendationResponse:
     item_by_id = {item.item_id: item for item in request.wardrobe_items}
     if not item_by_id:
         raise OutfitRecommendationError("No authorized wardrobe items were supplied")
@@ -60,11 +65,15 @@ def recommend_outfits(request: OutfitRecommendationRequest) -> OutfitRecommendat
     messages.append({"role": "user", "content": request.message})
 
     try:
-        raw = generate_text(
-            messages,
-            max_completion_tokens=1000,
-            temperature=0.4,
-            response_format={"type": "json_object"},
+        generation_parameters = {
+            "max_completion_tokens": 800,
+            "temperature": 0.4,
+            "response_format": {"type": "json_object"},
+        }
+        raw = (
+            generate_text(messages, **generation_parameters, on_metrics=metrics_callback)
+            if metrics_callback is not None
+            else generate_text(messages, **generation_parameters)
         )
         parsed = json.loads(raw)
         response = OutfitRecommendationResponse.model_validate(

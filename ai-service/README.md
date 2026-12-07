@@ -238,19 +238,36 @@ characters. These caps reduce runaway prompt size; they are not a latency
 service-level guarantee. Provider latency and token use must be measured with
 the deployed key, network, and model configuration.
 
+The chat service short-circuits to `model: "rules/guardrail"` without RAG or
+Groq calls for care questions lacking a specific label instruction, image-based
+body trait inference, unverified current-trend questions, vague comfort outfit
+requests without wardrobe preferences, and requests that name wardrobe item
+IDs explicitly. This prevents known failure modes and avoids token cost for
+those turns. Other text responses use GPT-OSS with a 500-token completion cap
+and low reasoning effort; image descriptions use Qwen.
+
 With `GROQ_API_KEY` configured in local `ai-service/.env`, run six synthetic
-assistant cases through the actual RAG/chat path and optionally one consented
-image through Qwen's structured vision path:
+assistant cases and one wardrobe-aware outfit case through the actual
+GPT-OSS/RAG paths, and optionally one or more images through Qwen's structured
+vision path:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image C:\path\to\consented-outfit.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --outfit-only
 ```
 
 The local report records provider token usage when Groq returns it, provider
 and end-to-end latency, answer text, retrieved sources, and review criteria.
 Reports and the optional image are not committed. The runner leaves human
 review pending and does not turn a small prompt set into an accuracy score.
+Two small programmatically drawn flat-lay images and expected visible items are
+checked in for a basic vision sanity check. They do not replace a diverse,
+human-labeled photo benchmark. For these two synthetic images only, the runner
+reports alias-based clothing-category and color matches against the manifest;
+that small score is an integration sanity metric, not a model accuracy claim.
 
 The mock API's assistant contract is separate: it creates a conversation at
 `POST /api/conversations`, then accepts `{"content": "..."}` at
