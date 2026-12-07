@@ -5,6 +5,7 @@ import {
   useState,
 } from 'react';
 import { AuthContext } from './authContextObject.js';
+import { setUnauthorizedHandler } from '../services/api.js';
 import {
   extractAuthError,
   getCurrentUserRequest,
@@ -18,6 +19,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
   const [isMockSession, setIsMockSession] = useState(false);
 
   const restoreSession = useCallback(async () => {
@@ -61,8 +63,21 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setIsMockSession(false);
+      setSessionNotice('Your session has expired. Please sign in again.');
+    });
+
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
   const login = useCallback(async ({ email, password }) => {
     setAuthError('');
+    setSessionNotice('');
     try {
       const result = await loginRequest({ email, password });
       if (!result.user) {
@@ -86,6 +101,7 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(async ({ fullName, email, password }) => {
     setAuthError('');
+    setSessionNotice('');
     try {
       const result = await registerRequest({ fullName, email, password });
       if (!result.user) {
@@ -109,6 +125,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     setAuthError('');
+    setSessionNotice('');
     try {
       await logoutRequest();
     } catch {
@@ -123,12 +140,17 @@ export function AuthProvider({ children }) {
     setAuthError('');
   }, []);
 
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice('');
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
       isAuthenticated: Boolean(user),
       isInitializing,
       authError,
+      sessionNotice,
       isMockMode: isDevAuthMockEnabled(),
       isMockSession,
       login,
@@ -136,17 +158,20 @@ export function AuthProvider({ children }) {
       logout,
       restoreSession,
       clearAuthError,
+      clearSessionNotice,
     }),
     [
       user,
       isInitializing,
       authError,
+      sessionNotice,
       isMockSession,
       login,
       register,
       logout,
       restoreSession,
       clearAuthError,
+      clearSessionNotice,
     ]
   );
 
