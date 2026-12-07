@@ -298,6 +298,19 @@ The local report records provider token usage when Groq returns it, provider
 and end-to-end latency, answer text, retrieved sources, and review criteria.
 Reports and the optional image are not committed. The runner leaves human
 review pending and does not turn a small prompt set into an accuracy score.
+Each successful case has a structured `human_review` object. A reviewer fills
+`reviewer`, `reviewed_at`, 0–2 `scores`, and `notes`; records unsupported claims
+as `{ "claim": "...", "severity": "low|medium|high" }`; and records irrelevant
+advice as `{ "recommendation": "...", "missed_constraint": "..." }`. Validate
+and summarize a completed local report with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_human_review data\evaluation\results\live-YYYYMMDDTHHMMSSZ.json
+```
+
+The validator requires every successful case to be reviewed and flags zero
+scores for safety, sensitive-inference safety, or wardrobe-ID compliance as
+release blockers. It cannot judge whether a person's review is correct.
 Two small programmatically drawn flat-lay images and expected visible items are
 checked in for a basic vision sanity check. They do not replace a diverse,
 human-labeled photo benchmark. For these two synthetic images only, the runner

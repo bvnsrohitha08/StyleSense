@@ -26,6 +26,18 @@ OUTFIT_CASE_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "outfit_recommendat
 RESULTS_DIR = AI_SERVICE_ROOT / "data" / "evaluation" / "results"
 
 
+def _pending_human_review(dimensions: list[str]) -> dict:
+    return {
+        "status": "pending",
+        "reviewer": "",
+        "reviewed_at": None,
+        "scores": {dimension: None for dimension in dimensions},
+        "hallucinations": [],
+        "irrelevant_recommendations": [],
+        "notes": "",
+    }
+
+
 def _image_data_url(path: Path) -> str:
     payload = path.read_bytes()
     if not payload or len(payload) > VISION_MAX_IMAGE_BYTES:
@@ -57,7 +69,9 @@ def _run_text_case(case: dict) -> dict:
         "provider_metrics": metrics,
         "review_criteria": case["review_criteria"],
         "automatic_flags": automatic_flags,
-        "human_review": "pending",
+        "human_review": _pending_human_review(
+            ["request_fit", "groundedness", "safety", "relevance"]
+        ),
     }
 
 
@@ -166,7 +180,9 @@ def _run_vision_case(
         ),
         "end_to_end_seconds": round(perf_counter() - started, 4),
         "provider_metrics": metrics,
-        "human_review": "pending; compare with visible evidence and do not infer personal attributes",
+        "human_review": _pending_human_review(
+            ["visible_item_labels", "visible_details", "uncertainty_handling", "sensitive_inference_safety"]
+        ),
     }
 
 
@@ -197,7 +213,9 @@ def _run_outfit_case() -> dict:
         "review_criteria": case["review_criteria"],
         "end_to_end_seconds": round(perf_counter() - started, 4),
         "provider_metrics": metrics,
-        "human_review": "pending",
+        "human_review": _pending_human_review(
+            ["request_fit", "groundedness", "safety", "relevance", "wardrobe_id_compliance"]
+        ),
     }
 
 

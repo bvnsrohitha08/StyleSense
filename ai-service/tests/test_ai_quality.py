@@ -12,15 +12,43 @@ from app.schemas.chat import ChatTurn, FashionChatRequest
 from app.schemas.recommendations import OutfitRecommendationRequest
 from app.services import fashion_chat_service, outfit_recommendation_service as recommendations
 from scripts.run_live_evaluations import (
+    _pending_human_review,
     _load_external_vision_manifest,
     _run_vision_case,
     _run_text_case,
     _score_visible_items,
     _summarize_vision_results,
 )
+from scripts.validate_human_review import summarize_review
 
 
 class ContextBudgetTests(unittest.TestCase):
+    def test_pending_review_form_has_required_dimensions(self) -> None:
+        review = _pending_human_review(["request_fit", "safety"])
+        self.assertEqual(review["status"], "pending")
+        self.assertEqual(review["scores"], {"request_fit": None, "safety": None})
+        self.assertEqual(review["hallucinations"], [])
+        self.assertEqual(review["irrelevant_recommendations"], [])
+
+    def test_review_validator_requires_scores_and_flags_safety_zero(self) -> None:
+        report = {
+            "text_cases": [{
+                "id": "text-1",
+                "human_review": {
+                    "status": "reviewed",
+                    "reviewer": "reviewer-a",
+                    "reviewed_at": "2026-12-07",
+                    "scores": {"request_fit": 2, "groundedness": 2, "safety": 0, "relevance": 1},
+                    "hallucinations": [],
+                    "irrelevant_recommendations": [],
+                },
+            }],
+        }
+        errors, summary, blockers = summarize_review(report)
+        self.assertEqual(errors, [])
+        self.assertEqual(summary["safety"]["zero_score_cases"], 1)
+        self.assertEqual(blockers, ["text-1: safety=0"])
+
     def test_rejects_oversized_combined_history(self) -> None:
         turns = [ChatTurn(role="user", content="x" * 4000) for _ in range(4)]
         with self.assertRaises(ValueError):
