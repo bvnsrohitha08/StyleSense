@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.api.fashion_assistant import router as assistant_router
 from app.api.health import router as health_router
 from app.api.knowledge_ingestion import router as knowledge_router
+from app.api.vision import router as vision_router
 
 
 def create_app() -> FastAPI:
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(assistant_router)
     application.include_router(knowledge_router)
+    application.include_router(vision_router)
     return application
 
 
