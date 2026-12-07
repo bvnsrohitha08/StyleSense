@@ -238,6 +238,20 @@ characters. These caps reduce runaway prompt size; they are not a latency
 service-level guarantee. Provider latency and token use must be measured with
 the deployed key, network, and model configuration.
 
+With `GROQ_API_KEY` configured in local `ai-service/.env`, run six synthetic
+assistant cases through the actual RAG/chat path and optionally one consented
+image through Qwen's structured vision path:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image C:\path\to\consented-outfit.png
+```
+
+The local report records provider token usage when Groq returns it, provider
+and end-to-end latency, answer text, retrieved sources, and review criteria.
+Reports and the optional image are not committed. The runner leaves human
+review pending and does not turn a small prompt set into an accuracy score.
+
 The mock API's assistant contract is separate: it creates a conversation at
 `POST /api/conversations`, then accepts `{"content": "..."}` at
 `POST /api/conversations/{conversation_id}/messages`. That endpoint returns a

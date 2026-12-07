@@ -1,0 +1,5 @@
+.env
+.venv/
+.cache/
+data/vector_store/
+data/evaluation/results/

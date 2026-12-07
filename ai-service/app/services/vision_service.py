@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable
 
 from app.config import AI_SERVICE_ROOT
 from app.llm.groq_client import AIConfigurationError
@@ -17,7 +18,12 @@ class VisionProviderError(RuntimeError):
     """Raised when Groq vision inference fails or returns no text."""
 
 
-def analyze_image(prompt: str, image_url: str) -> VisionAnalyzeResponse:
+def analyze_image(
+    prompt: str,
+    image_url: str,
+    *,
+    metrics_callback: Callable[[dict[str, int | float | None]], None] | None = None,
+) -> VisionAnalyzeResponse:
     system_prompt = VISION_PROMPT_PATH.read_text(encoding="utf-8").strip()
     messages = [
         {"role": "system", "content": system_prompt},
@@ -30,7 +36,11 @@ def analyze_image(prompt: str, image_url: str) -> VisionAnalyzeResponse:
         },
     ]
     try:
-        raw_response = generate_vision_text(messages, json_mode=True)
+        raw_response = (
+            generate_vision_text(messages, json_mode=True, on_metrics=metrics_callback)
+            if metrics_callback is not None
+            else generate_vision_text(messages, json_mode=True)
+        )
     except AIConfigurationError:
         raise
     except Exception as exc:

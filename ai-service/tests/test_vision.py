@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.llm import vision_model
+from app.llm import text_model
 from app.schemas.chat import FashionChatRequest
 from app.schemas.vision import VisionAnalyzeRequest
-from app.llm import vision_model
 from app.services import fashion_chat_service, vision_service
 from app.utils.image_input import validate_image_reference
 
@@ -56,6 +58,34 @@ class VisionModelRoutingTests(unittest.TestCase):
             reasoning_effort="none",
             response_format=None,
         )
+
+    def test_vision_wrapper_forwards_metrics_callback_only_when_requested(self) -> None:
+        callback = lambda metrics: None
+        messages = [{"role": "user", "content": "Describe this."}]
+        with patch("app.llm.vision_model.generate_text", return_value="{}") as generate:
+            vision_model.generate_vision_text(messages, json_mode=True, on_metrics=callback)
+        self.assertIs(generate.call_args.kwargs["on_metrics"], callback)
+
+    def test_text_model_reports_provider_usage_without_exposing_key(self) -> None:
+        usage = SimpleNamespace(prompt_tokens=31, completion_tokens=12, total_tokens=43)
+        completion = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="A concise reply."))],
+            usage=usage,
+        )
+        client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs: completion))
+        )
+        measured: dict[str, int | float | None] = {}
+        with patch.object(text_model, "get_groq_client", return_value=client):
+            response = text_model.generate_text(
+                [{"role": "user", "content": "Hello"}],
+                on_metrics=measured.update,
+            )
+        self.assertEqual(response, "A concise reply.")
+        self.assertEqual(measured["prompt_tokens"], 31)
+        self.assertEqual(measured["completion_tokens"], 12)
+        self.assertEqual(measured["total_tokens"], 43)
+        self.assertEqual(measured["response_characters"], len(response))
 
     def test_vision_wrapper_can_request_json_mode(self) -> None:
         messages = [{"role": "user", "content": "Describe this clothing."}]

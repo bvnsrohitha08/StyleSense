@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app.schemas.chat import ChatTurn, FashionChatRequest
@@ -19,6 +21,18 @@ class ContextBudgetTests(unittest.TestCase):
     def test_rejects_oversized_combined_knowledge_context(self) -> None:
         with self.assertRaises(ValueError):
             FashionChatRequest(message="Help", knowledge_context=["x" * 4000, "y" * 4001])
+
+    def test_live_evaluation_cases_are_valid_bounded_chat_requests(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "assistant_quality_cases.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 5)
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                request = FashionChatRequest(
+                    message=case["message"],
+                    user_context=case["user_context"],
+                )
+                self.assertTrue(request.message)
 
 
 class OutfitRecommendationSafetyTests(unittest.TestCase):

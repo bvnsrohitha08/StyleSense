@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from app.config import AI_SERVICE_ROOT
@@ -20,7 +21,11 @@ class AIProviderError(RuntimeError):
     """Raised when Groq fails or returns no usable text."""
 
 
-def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str, list[dict[str, object]]]:
+def generate_fashion_reply(
+    request: FashionChatRequest,
+    *,
+    metrics_callback: Callable[[dict[str, int | float | None]], None] | None = None,
+) -> tuple[str, str, list[dict[str, object]]]:
     system_prompt = PROMPT_PATH.read_text(encoding="utf-8").strip()
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
 
@@ -78,11 +83,18 @@ def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str, list[
         generation_model = VISION_MODEL
 
     try:
-        reply = (
-            generate_vision_text(messages)
-            if request.image_url
-            else generate_text(messages)
-        )
+        if request.image_url:
+            reply = (
+                generate_vision_text(messages, on_metrics=metrics_callback)
+                if metrics_callback is not None
+                else generate_vision_text(messages)
+            )
+        else:
+            reply = (
+                generate_text(messages, on_metrics=metrics_callback)
+                if metrics_callback is not None
+                else generate_text(messages)
+            )
     except AIConfigurationError:
         raise
     except Exception as exc:
