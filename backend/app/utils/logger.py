@@ -9,7 +9,7 @@ _SENSITIVE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED]"),
     (
         re.compile(
-            r"((?:password|jwt_secret_key|api_key|secret|token)\s*[=:]\s*)([^\s,;]+)",
+            r"((?:password|jwt_secret_key|ai_service_secret|x-ai-service-secret|api_key|secret|token)\s*[=:]\s*)([^\s,;]+)",
             re.IGNORECASE,
         ),
         r"\1[REDACTED]",

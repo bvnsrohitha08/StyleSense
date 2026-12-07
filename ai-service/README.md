@@ -18,17 +18,28 @@ the authenticated user's bounded context and authorized history to this
 service; the backend remains responsible for ownership checks and persisting
 validated results.
 
-The refreshed production backend also has its own `/api/v1/assistant` path:
-that implementation currently retrieves user-scoped context from its database
-and calls its configured Groq-compatible provider directly. It does not call
-this AI service. Keep those responsibilities explicit during system
-integration: the backend owns private user data and persistence; this service
-owns model generation and the shared fashion-guide index. The backend adapter
-still needs to forward authorized, bounded context to this service and map
-`reply`, `model`, and `sources` into its response. The backend request schema
-must also accept and forward an authorized image reference to enable vision
-through the production UI. Avoid generating the same assistant turn in both
-services.
+The FastAPI backend (`/api/v1/assistant/*` and `/api/v1/closet/{item_id}/analyze`)
+now delegates text generation, vision inference, and shared RAG retrieval to this
+service via `StandaloneAIServiceClient` (`X-AI-Service-Secret`). Responsibility
+boundaries remain strict: the backend owns authentication, SQLite user data,
+image authorization, and short-transaction persistence; this service owns Groq
+generation (`openai/gpt-oss-120b` text, `qwen/qwen3.8-27b` vision), FastEmbed
+embeddings (`BAAI/bge-small-en-v1.5`, 384d), and the shared FAISS index. Avoid
+calling Groq directly from the backend or browser.
+
+### Knowledge Corpus Status & Ingestion Workflow
+
+All seven files in `ai-service/data/knowledge/*.json` are currently empty
+(`0` bytes) placeholders reserved for teammate-approved editorial/fashion
+guides. Until an approved corpus is populated:
+
+1. Populate `ai-service/data/knowledge/*.json` with structured fashion guide
+   records (`title`, `source`, `topic`, `content`).
+2. Trigger indexing via `POST /internal/knowledge/ingest` (with
+   `X-AI-Service-Secret`) or run ingestion inside an isolated script targeting
+   `RAG_INDEX_DIR` (`data/vector_store/shared` by default); vector replacement is
+   atomic (`index.faiss` + `metadata.json`).
+3. Do not commit generated `.faiss` files or model caches (`.gitignore`).
 
 ## Local setup
 

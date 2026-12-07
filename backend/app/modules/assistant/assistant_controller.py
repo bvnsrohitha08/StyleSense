@@ -22,6 +22,7 @@ from app.modules.assistant.assistant_validation import (
     ConversationDetailResponse,
     ConversationResponse,
     ConversationUpdateRequest,
+    KnowledgeSourceResponse,
     RetrievedContextSummary,
 )
 from app.schemas.common import MessageResponse, PaginatedResponse
@@ -59,6 +60,15 @@ def _serialize_turn(result: AssistantTurnResult) -> AssistantChatTurnResponse:
         model=result.model,
         provider_status=result.provider_status,
         configuration_note=result.configuration_note,
+        sources=[
+            KnowledgeSourceResponse(
+                title=src.title,
+                source=src.source,
+                chunk_index=src.chunk_index,
+                score=src.score,
+            )
+            for src in result.sources
+        ],
         retrieved_context=summary,
     )
 
@@ -138,6 +148,7 @@ def send_message_controller(
         user_id,
         question=payload.message,
         conversation_id=conversation_id,
+        image_url=payload.image_url,
     )
     return _serialize_turn(result)
 
@@ -153,5 +164,6 @@ def chat_controller(
         question=payload.message,
         conversation_id=payload.conversation_id,
         title=payload.title,
+        image_url=payload.image_url,
     )
     return _serialize_turn(result)

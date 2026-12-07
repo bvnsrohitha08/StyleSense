@@ -1,13 +1,13 @@
-"""RAG retrieval, prompt construction, and conversation management for the Fashion Assistant."""
+"""RAG retrieval, standalone AI service adapter orchestration, and conversation management."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-import json
+from dataclasses import dataclass, field
 import logging
 import re
 from typing import Any
 
+from fastapi import status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -24,6 +24,7 @@ from app.db.exceptions import escape_like
 from app.modules.assistant.models import Conversation, Message
 from app.modules.assistant.repository import (
     delete_conversation,
+    get_recent_conversation_messages,
     list_conversation_messages,
     list_conversations,
     require_conversation,
@@ -33,50 +34,23 @@ from app.modules.recommendations.repository import list_outfits
 from app.services.ai_client_service import (
     AIProviderInvocationError,
     AIProviderNotConfiguredError,
-    FashionLLMClientProtocol,
-    get_llm_client,
+    AIProviderTimeoutError,
+    AIServiceClientProtocol,
+    KnowledgeSourceItem,
+    get_ai_service_client,
 )
 from app.services.database_service import transaction_scope
+from app.services.image_storage_service import authorize_user_image_reference
+from app.utils.api_error import APIError
 
 logger = logging.getLogger(__name__)
 
 _STOPWORDS = frozenset(
     {
-        "a",
-        "an",
-        "and",
-        "are",
-        "can",
-        "do",
-        "for",
-        "from",
-        "how",
-        "i",
-        "in",
-        "is",
-        "it",
-        "me",
-        "my",
-        "of",
-        "on",
-        "or",
-        "should",
-        "suggest",
-        "the",
-        "to",
-        "wear",
-        "what",
-        "which",
-        "with",
-        "you",
-        "your",
-        "outfit",
-        "outfits",
-        "style",
-        "match",
-        "existing",
-        "wardrobe",
-        "closet",
+        "a", "an", "and", "are", "can", "do", "for", "from", "how", "i", "in", "is",
+        "it", "me", "my", "of", "on", "or", "should", "suggest", "the", "to", "wear",
+        "what", "which", "with", "you", "your", "outfit", "outfits", "style", "match",
+        "existing", "wardrobe", "closet",
     }
 )
 
@@ -101,7 +75,7 @@ _KNOWN_SEASONS = {"summer", "winter", "spring", "autumn", "fall", "monsoon", "ra
 
 @dataclass(frozen=True, slots=True)
 class RetrievedAssistantContext:
-    """Structured user-scoped RAG payload retrieved for one assistant turn."""
+    """Structured user-scoped context retrieved for one assistant turn."""
 
     occasion: str | None
     season: str | None
@@ -127,6 +101,7 @@ class AssistantTurnResult:
     provider_status: str
     configuration_note: str | None
     retrieved: RetrievedAssistantContext
+    sources: list[KnowledgeSourceItem] = field(default_factory=list)
 
 
 def _extract_query_signals(question: str) -> tuple[str | None, str | None, list[str]]:
@@ -185,7 +160,7 @@ def _retrieve_authorized_knowledge_snippets(
     keywords: list[str],
     limit: int = 3,
 ) -> list[dict[str, Any]]:
-    """Retrieve authorized indexed knowledge chunks from SQLite when FAISS is unavailable."""
+    """Retrieve authorized indexed private/shared knowledge chunks from SQLite."""
     if not keywords or is_faiss_available():
         return []
 
@@ -226,7 +201,7 @@ def retrieve_relevant_context(
     conversation_id: int,
     question: str,
 ) -> RetrievedAssistantContext:
-    """Retrieve query-relevant, strictly user-scoped StyleSense RAG context."""
+    """Retrieve query-relevant, strictly user-scoped StyleSense context."""
     occasion, season, keywords = _extract_query_signals(question)
     mapped_occasion = _KNOWN_OCCASIONS.get(occasion, occasion) if occasion else None
 
@@ -247,12 +222,7 @@ def retrieve_relevant_context(
         if str(c).strip()
     }
 
-    wardrobe_candidates = get_wardrobe_for_ai(
-        db,
-        user_id,
-        limit=50,
-        offset=0,
-    )
+    wardrobe_candidates = get_wardrobe_for_ai(db, user_id, limit=50, offset=0)
     scored_items = [
         (
             _score_wardrobe_item(
@@ -305,7 +275,7 @@ def retrieve_relevant_context(
         keywords=keywords,
         limit=3,
     )
-    history = get_authorized_chat_history(db, user_id, conversation_id, limit=10)
+    history = get_authorized_chat_history(db, user_id, conversation_id, limit=20)
 
     return RetrievedAssistantContext(
         occasion=occasion,
@@ -319,133 +289,83 @@ def retrieve_relevant_context(
     )
 
 
-def _build_llm_messages(
-    question: str,
-    retrieved: RetrievedAssistantContext,
-) -> list[dict[str, str]]:
+def _build_ai_service_user_context(retrieved: RetrievedAssistantContext) -> dict[str, Any]:
+    """Build strictly sanitized, bounded context for the external AI service."""
     ctx = retrieved.user_context
-    prompt_context: dict[str, Any] = {
+    safe_items = [
+        {
+            "id": item.get("id"),
+            "name": item.get("name"),
+            "category": item.get("category"),
+            "subcategory": item.get("subcategory"),
+            "color": item.get("color"),
+            "fabric": item.get("fabric"),
+            "tags": item.get("tags") or [],
+        }
+        for item in retrieved.matched_wardrobe_items
+    ]
+    return {
         "style_dna": ctx.get("style_dna"),
         "preferred_colors": ctx.get("preferred_colors"),
         "selected_aesthetics": ctx.get("selected_aesthetics"),
         "preferences": ctx.get("preferences"),
         "preferred_brands": ctx.get("preferred_brands"),
         "body_proportion_preferences": ctx.get("body_proportion_preferences"),
-        "matched_wardrobe_items": retrieved.matched_wardrobe_items,
+        "matched_wardrobe_items": safe_items,
         "relevant_existing_outfits": retrieved.relevant_outfits,
-        "retrieved_knowledge": retrieved.knowledge_snippets,
     }
-    system_prompt = (
-        "You are StyleSense, a personalized fashion assistant. "
-        "Answer the user's question concisely using ONLY the retrieved StyleSense user context below. "
-        "Never claim the user owns a clothing item that is not listed in matched_wardrobe_items. "
-        "If the user's wardrobe or personalization profile is missing relevant data, state that clearly "
-        "and give practical styling guidance.\n\n"
-        f"RETRIEVED_CONTEXT:\n{json.dumps(prompt_context, default=str)}"
-    )
-
-    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-    for msg in retrieved.history_messages:
-        role = msg.get("role")
-        content = msg.get("content")
-        if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
-            messages.append({"role": role, "content": content})
-    if not retrieved.history_messages or retrieved.history_messages[-1].get("content") != question:
-        messages.append({"role": "user", "content": question})
-    return messages
 
 
-def _build_grounded_fallback_reply(
-    question: str,
-    retrieved: RetrievedAssistantContext,
-    *,
-    reason_label: str,
-) -> str:
-    """Assemble an honest deterministic reply strictly from retrieved user data."""
-    ctx = retrieved.user_context
-    style_dna = ctx.get("style_dna") or {}
-    preferred_colors = ctx.get("preferred_colors") or []
-    aesthetics = [a.get("name") for a in (ctx.get("selected_aesthetics") or []) if a.get("name")]
-    prefs = ctx.get("preferences") or {}
-    fabrics = prefs.get("preferred_fabrics") or []
-    fit = prefs.get("preferred_fit")
-    body_notes = ctx.get("body_proportion_preferences") or []
-    items = retrieved.matched_wardrobe_items
-    outfits = retrieved.relevant_outfits
-
-    lines: list[str] = [
-        f"[Context-grounded styling response — {reason_label}; no external LLM was invoked.]"
+def _build_ai_knowledge_context(retrieved: RetrievedAssistantContext) -> list[str]:
+    return [
+        f"{snip['document_title']} (chunk {snip['chunk_index'] + 1}): {snip['text']}"
+        for snip in retrieved.knowledge_snippets
+        if str(snip.get("text") or "").strip()
     ]
 
-    if style_dna or preferred_colors or aesthetics or fabrics or fit:
-        profile_bits: list[str] = []
-        if style_dna.get("user_type"):
-            profile_bits.append(f"Style DNA: {style_dna['user_type']}")
-        if preferred_colors:
-            profile_bits.append(f"Preferred colors: {', '.join(preferred_colors)}")
-        if aesthetics:
-            profile_bits.append(f"Aesthetics: {', '.join(aesthetics)}")
-        if fabrics:
-            profile_bits.append(f"Preferred fabrics: {', '.join(fabrics)}")
-        if fit:
-            profile_bits.append(f"Preferred fit: {fit}")
-        lines.append("Personalization retrieved: " + " | ".join(profile_bits) + ".")
-    else:
-        lines.append(
-            "Personalization profile: No Style DNA or preference settings are saved yet."
-        )
 
-    if body_notes:
-        lines.append(
-            f"Confirmed body-profile notes considered ({len(body_notes)} record(s) available)."
-        )
+def _reuse_or_persist_user_message(
+    db: Session,
+    user_id: int,
+    conversation_id: int,
+    *,
+    question: str,
+    image_url: str | None,
+) -> tuple[Message, list[dict[str, str]]]:
+    """Persist the user prompt (reusing an identical trailing unanswered prompt on retry)."""
+    clean_q = question.strip()
+    recent = get_recent_conversation_messages(db, user_id, conversation_id, limit=1)
+    if recent:
+        last_msg = recent[-1]
+        if (
+            last_msg.role == "user"
+            and last_msg.content == clean_q
+            and last_msg.image_url == image_url
+        ):
+            prior_history = get_authorized_chat_history(db, user_id, conversation_id, limit=21)
+            history_before_turn = [
+                {"role": str(m["role"]), "content": str(m["content"])}
+                for m in prior_history
+                if m["id"] != last_msg.id and m["role"] in {"user", "assistant"}
+            ]
+            return last_msg, history_before_turn
 
-    if items:
-        item_summaries = [
-            f"{it['name']} ({it['category']}"
-            + (f", {it['color']}" if it.get("color") else "")
-            + (f", {it['fabric']}" if it.get("fabric") else "")
-            + ")"
-            for it in items[:5]
-        ]
-        lines.append("Relevant wardrobe items you own: " + "; ".join(item_summaries) + ".")
-    else:
-        lines.append(
-            "Wardrobe status: You do not currently have matching active items in your digital wardrobe."
-        )
-
-    if outfits:
-        outfit_summaries = [
-            f"{o['name']}" + (f" ({o['occasion']})" if o.get("occasion") else "")
-            for o in outfits[:3]
-        ]
-        lines.append("Relevant saved/generated outfits: " + "; ".join(outfit_summaries) + ".")
-
-    if retrieved.occasion or retrieved.season:
-        context_parts = [
-            p
-            for p in (
-                f"occasion '{retrieved.occasion}'" if retrieved.occasion else None,
-                f"season '{retrieved.season}'" if retrieved.season else None,
-            )
-            if p
-        ]
-        lines.append(
-            f"Styling guidance for {' and '.join(context_parts)}: "
-            "Pair your closest-matching owned pieces above using clean proportions and neutral anchors "
-            "aligned with your saved colors/fabrics."
-        )
-    elif "color" in question.lower() and preferred_colors:
-        lines.append(
-            f"Color guidance: Stick to your saved palette ({', '.join(preferred_colors)}) "
-            "paired with timeless neutrals like ivory, navy, black, or beige."
-        )
-    else:
-        lines.append(
-            "Configure AI_API_KEY in backend/.env to enable full natural-language LLM responses."
-        )
-
-    return "\n".join(lines)
+    # Capture prior history before appending the new user turn
+    prior_history = [
+        {"role": str(m["role"]), "content": str(m["content"])}
+        for m in get_authorized_chat_history(db, user_id, conversation_id, limit=20)
+        if m["role"] in {"user", "assistant"}
+    ]
+    user_msg = persist_user_message(
+        db,
+        user_id,
+        conversation_id,
+        content=clean_q,
+        image_url=image_url,
+        auto_commit=True,
+    )
+    db.refresh(user_msg)
+    return user_msg, prior_history
 
 
 def create_user_conversation(
@@ -517,9 +437,12 @@ def process_assistant_turn(
     question: str,
     conversation_id: int | None = None,
     title: str | None = None,
-    llm_client: FashionLLMClientProtocol | None = None,
+    image_url: str | None = None,
+    ai_client: AIServiceClientProtocol | None = None,
 ) -> AssistantTurnResult:
-    """Execute full RAG chat turn: verify/create conversation, persist user msg, retrieve, generate, persist reply."""
+    """Execute authorized assistant turn via standalone AI service using short DB transactions."""
+    authorized_image_url = authorize_user_image_reference(db, user_id, image_url)
+
     if conversation_id is None:
         auto_title = title.strip() if title and title.strip() else question.strip()[:80]
         conv = create_user_conversation(db, user_id, title=auto_title)
@@ -528,64 +451,59 @@ def process_assistant_turn(
         require_conversation(db, user_id, conversation_id)
         target_conv_id = conversation_id
 
-    user_msg = persist_user_message(
+    user_msg, prior_history = _reuse_or_persist_user_message(
         db,
         user_id,
         target_conv_id,
-        content=question,
-        auto_commit=True,
+        question=question,
+        image_url=authorized_image_url,
     )
-    db.refresh(user_msg)
 
     retrieved = retrieve_relevant_context(db, user_id, target_conv_id, question)
-    client = llm_client or get_llm_client()
-    ai_configured = client.is_configured()
+    client = ai_client or get_ai_service_client()
 
-    response_source: str
-    provider: str | None = None
-    model: str | None = None
-    provider_status: str
-    configuration_note: str | None = None
+    if not client.is_configured():
+        raise APIError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI assistant service is not configured.",
+            error_code="ai_service_not_configured",
+        )
 
-    if not ai_configured:
-        provider_status = "not_configured"
-        response_source = "grounded_rule_based_fallback"
-        configuration_note = (
-            "External AI provider is not configured (set AI_API_KEY in backend/.env). "
-            "Returned a deterministic response grounded in your retrieved StyleSense data."
+    try:
+        ai_result = client.chat(
+            message=question,
+            history=prior_history,
+            user_context=_build_ai_service_user_context(retrieved),
+            knowledge_context=_build_ai_knowledge_context(retrieved),
+            image_url=authorized_image_url,
         )
-        reply_text = _build_grounded_fallback_reply(
-            question,
-            retrieved,
-            reason_label="AI provider not configured",
-        )
-    else:
-        llm_messages = _build_llm_messages(question, retrieved)
-        try:
-            llm_result = client.generate_chat_completion(llm_messages)
-            reply_text = llm_result.content
-            response_source = "llm"
-            provider = llm_result.provider
-            model = llm_result.model
-            provider_status = "ok"
-        except (AIProviderNotConfiguredError, AIProviderInvocationError) as exc:
-            logger.warning("AI provider call failed during assistant turn: %s", exc)
-            provider_status = "provider_error"
-            response_source = "grounded_rule_based_fallback"
-            configuration_note = (
-                f"{exc} Returned a deterministic response grounded in your retrieved StyleSense data."
-            )
-            reply_text = _build_grounded_fallback_reply(
-                question,
-                retrieved,
-                reason_label="AI provider unavailable",
-            )
+    except AIProviderNotConfiguredError as exc:
+        logger.warning("AI service configuration incomplete: %s", exc)
+        raise APIError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI assistant service is unavailable due to missing configuration.",
+            error_code="ai_service_not_configured",
+        ) from exc
+    except AIProviderTimeoutError as exc:
+        logger.warning("AI service timeout for conversation_id=%s", target_conv_id)
+        raise APIError(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="AI assistant request timed out. Please retry.",
+            error_code="ai_service_timeout",
+        ) from exc
+    except AIProviderInvocationError as exc:
+        logger.warning("AI service invocation failed (%s)", exc)
+        raise APIError(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI assistant service is temporarily unavailable.",
+            error_code="ai_service_unavailable",
+        ) from exc
 
     assistant_msg = persist_assistant_reply(
         db,
         user_id,
         target_conv_id,
-        content=reply_text,
+        content=ai_result.reply,
         auto_commit=True,
     )
     db.refresh(assistant_msg)
@@ -594,11 +512,12 @@ def process_assistant_turn(
         conversation_id=target_conv_id,
         user_message=user_msg,
         assistant_message=assistant_msg,
-        response_source=response_source,
-        ai_provider_configured=ai_configured,
-        provider=provider,
-        model=model,
-        provider_status=provider_status,
-        configuration_note=configuration_note,
+        response_source="ai_service",
+        ai_provider_configured=True,
+        provider="ai_service",
+        model=ai_result.model,
+        provider_status="ok",
+        configuration_note=None,
         retrieved=retrieved,
+        sources=ai_result.sources,
     )

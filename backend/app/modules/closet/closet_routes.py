@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies import get_current_active_user, get_db
 from app.modules.auth.models import User
 from app.modules.closet.closet_controller import (
+    analyze_closet_item_vision_controller,
     create_closet_item_controller,
     delete_closet_item_controller,
     get_closet_item_controller,
@@ -16,7 +17,11 @@ from app.modules.closet.closet_controller import (
     update_closet_item_media_controller,
     upload_closet_item_image_controller,
 )
-from app.modules.closet.closet_validation import ClothingItemMediaUpdate
+from app.modules.closet.closet_validation import (
+    ClosetItemVisionAnalyzeRequest,
+    ClosetItemVisionAnalyzeResponse,
+    ClothingItemMediaUpdate,
+)
 from app.schemas.common import (
     ClothingItemCreate,
     ClothingItemResponse,
@@ -182,3 +187,18 @@ def soft_delete_my_closet_item(
 ) -> ClothingItemResponse:
     """Soft-delete (deactivate) a wardrobe item owned by the authenticated user."""
     return delete_closet_item_controller(db, current_user.id, item_id)
+
+
+@router.post(
+    "/{item_id}/analyze",
+    response_model=ClosetItemVisionAnalyzeResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analyze_my_closet_item_image(
+    payload: ClosetItemVisionAnalyzeRequest,
+    item_id: int = Path(..., ge=1),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> ClosetItemVisionAnalyzeResponse:
+    """Analyze an owned garment image via the standalone AI vision service."""
+    return analyze_closet_item_vision_controller(db, current_user.id, item_id, payload)

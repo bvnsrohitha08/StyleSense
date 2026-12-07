@@ -189,7 +189,7 @@ def run_api_verification() -> int:
                     results,
                     "Private endpoint fail-closed authentication",
                     unauth_me.status_code == 401 and unauth_closet.status_code == 401,
-                    f"/users/me={unauth_me.status_code}, /closet={unauth_closet.status_code} (real JWT auth not yet implemented; fails closed)",
+                    f"/users/me={unauth_me.status_code}, /closet={unauth_closet.status_code} (JWT Bearer auth fails closed)",
                 )
 
                 # 7. Representative authenticated DB operations (dependency override only)
