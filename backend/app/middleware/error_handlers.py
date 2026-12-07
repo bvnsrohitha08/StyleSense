@@ -102,10 +102,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(InvalidDataError)
-    async def _handle_invalid_data(
-        _request: Request,
-        exc: InvalidDataError
-    ) -> JSONResponse:
+    async def _handle_invalid_data(_request: Request, exc: InvalidDataError) -> JSONResponse:
         return _error_response(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             str(exc) or "Invalid input data.",
@@ -140,7 +137,6 @@ def register_exception_handlers(app: FastAPI) -> None:
             }
             for err in exc.errors()
         ]
-
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
@@ -155,10 +151,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request,
         exc: SQLAlchemyError,
     ) -> JSONResponse:
-        logger.error(
-            "Unhandled SQLAlchemy error: %s",
-            type(exc).__name__
-        )
+        logger.error("Unhandled SQLAlchemy error: %s", type(exc).__name__)
         return _error_response(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "A database error occurred while processing the request.",
