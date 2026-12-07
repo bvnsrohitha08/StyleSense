@@ -24,6 +24,9 @@ CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "assistant_quality_cases.
 VISION_CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "vision_image_cases.json"
 OUTFIT_CASE_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "outfit_recommendation_case.json"
 RESULTS_DIR = AI_SERVICE_ROOT / "data" / "evaluation" / "results"
+VISION_EVALUATION_PROMPT = (
+    "Describe visible clothing and accessories. Identify colors and patterns; list uncertain details."
+)
 
 
 def _pending_human_review(dimensions: list[str]) -> dict:
@@ -62,6 +65,7 @@ def _run_text_case(case: dict) -> dict:
     ]
     return {
         "id": case["id"],
+        "request": request.model_dump(mode="json"),
         "model": model,
         "response": reply,
         "sources": sources,
@@ -157,7 +161,7 @@ def _run_vision_case(
     metrics: dict[str, int | float | None] = {}
     started = perf_counter()
     response = analyze_image(
-        "Describe visible clothing and accessories. Identify colors and patterns; list uncertain details.",
+        VISION_EVALUATION_PROMPT,
         _image_data_url(image_path),
         metrics_callback=metrics.update,
     )
@@ -166,6 +170,7 @@ def _run_vision_case(
         "id": expected_case["id"] if expected_case else "unlabeled-image",
         "dataset_id": dataset_id,
         "dataset_scope": dataset_scope,
+        "request": {"prompt": VISION_EVALUATION_PROMPT},
         "model": response.model,
         "response": {
             "description": response.description,
@@ -203,6 +208,7 @@ def _run_outfit_case() -> dict:
     ]
     return {
         "id": case["id"],
+        "request": request.model_dump(mode="json"),
         "model": response.model,
         "outfits": serialized["outfits"],
         "sources": serialized["sources"],

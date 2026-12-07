@@ -45,11 +45,14 @@ def _show_case(group: str, case: dict[str, Any], request_text: str) -> None:
     print(f"\n{'=' * 72}\n{group}: {case.get('id', '<missing id>')}  |  {case.get('model', 'unknown model')}")
     if group == "vision_cases":
         print(f"\nDataset: {case.get('dataset_id', 'unknown')}")
+        print("\nRequest:\n" + json.dumps(case.get("request", {}), indent=2, ensure_ascii=False))
         print("\nExpected visible items:\n" + json.dumps(case.get("expected_visible_items"), indent=2, ensure_ascii=False))
         print("\nVision response:\n" + json.dumps(case.get("response", {}), indent=2, ensure_ascii=False))
         print("\nCompare against the corresponding image in the approved local cohort.")
     else:
-        print(f"\nRequest:\n{request_text or '(request fixture unavailable)'}")
+        request = case.get("request", request_text or "(request fixture unavailable)")
+        request_display = json.dumps(request, indent=2, ensure_ascii=False) if isinstance(request, (dict, list)) else str(request)
+        print("\nRequest:\n" + request_display)
         output = case.get("outfits", []) if group == "outfit_recommendation_cases" else case.get("response", "")
         print("\nResponse:\n" + (json.dumps(output, indent=2, ensure_ascii=False) if isinstance(output, (dict, list)) else str(output)))
         if group == "outfit_recommendation_cases":

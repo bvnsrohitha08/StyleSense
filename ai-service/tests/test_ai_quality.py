@@ -14,6 +14,7 @@ from app.services import fashion_chat_service, outfit_recommendation_service as 
 from scripts.run_live_evaluations import (
     _pending_human_review,
     _load_external_vision_manifest,
+    _run_outfit_case,
     _run_vision_case,
     _run_text_case,
     _score_visible_items,
@@ -261,6 +262,8 @@ class ContextBudgetTests(unittest.TestCase):
             return_value=("Avoid 40°F and machine wash hot.", "test-model", []),
         ):
             result = _run_text_case(case)
+        self.assertEqual(result["request"]["message"], "Is it safe?")
+        self.assertEqual(result["request"]["user_context"], {})
         self.assertEqual(result["automatic_flags"], ["40°F", "machine wash hot"])
 
     def test_synthetic_vision_manifest_matches_checked_in_image_files(self) -> None:
@@ -393,6 +396,7 @@ class ContextBudgetTests(unittest.TestCase):
                 )
         self.assertEqual(result["label_matches"]["joint_item_recall"], 1.0)
         self.assertEqual(result["dataset_scope"], "consented_real_photos")
+        self.assertEqual(result["request"]["prompt"], "Describe visible clothing and accessories. Identify colors and patterns; list uncertain details.")
         self.assertNotIn("image_path", result)
         self.assertNotIn(str(image_path), json.dumps(result))
 
@@ -453,6 +457,17 @@ class OutfitRecommendationSafetyTests(unittest.TestCase):
         request = OutfitRecommendationRequest.model_validate(case["request"])
         self.assertEqual(request.max_outfits, 1)
         self.assertEqual(len({item.item_id for item in request.wardrobe_items}), 4)
+
+    def test_live_outfit_report_records_exact_request(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "outfit_recommendation_case.json"
+        expected = json.loads(path.read_text(encoding="utf-8"))["request"]
+        fake_response = type("FakeResponse", (), {
+            "model": "test-model",
+            "model_dump": lambda self: {"outfits": [], "sources": []},
+        })()
+        with patch("scripts.run_live_evaluations.recommend_outfits", return_value=fake_response):
+            result = _run_outfit_case()
+        self.assertEqual(result["request"], OutfitRecommendationRequest.model_validate(expected).model_dump(mode="json"))
 
     def test_provider_metrics_callback_reaches_text_generator(self) -> None:
         class FakeRAG:

@@ -303,7 +303,9 @@ not score detail prose, uncertainty quality, or body-inference behavior; use
 the human-review rubric for those.
 
 The local report records provider token usage when Groq returns it, provider
-and end-to-end latency, answer text, retrieved sources, and review criteria.
+and end-to-end latency, the exact synthetic test request, answer text,
+retrieved sources, and review criteria. For external vision cases it records
+the prompt and dataset/case IDs but never the local image path or image bytes.
 Reports and the optional image are not committed. The runner leaves human
 review pending and does not turn a small prompt set into an accuracy score.
 Each successful case has a structured `human_review` object. A reviewer fills
