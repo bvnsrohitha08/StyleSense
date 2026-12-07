@@ -3,3 +3,4 @@
 .cache/
 data/vector_store/
 data/evaluation/results/
+data/evaluation/private_vision/

@@ -239,7 +239,7 @@ service-level guarantee. Provider latency and token use must be measured with
 the deployed key, network, and model configuration.
 
 The chat service short-circuits to `model: "rules/guardrail"` without RAG or
-Groq calls for care questions lacking a specific label instruction, image-based
+Groq calls for garment-care questions where the user says the label is missing, image-based
 body trait inference, unverified current-trend questions, vague comfort outfit
 requests without wardrobe preferences, and requests that name wardrobe item
 IDs explicitly. This prevents known failure modes and avoids token cost for
@@ -258,6 +258,41 @@ vision path:
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --outfit-only
 ```
+
+For an external photo benchmark, keep the consented image files and manifest
+under the ignored `data/evaluation/private_vision/` folder. Each image path is
+relative to the manifest. The manifest must explicitly confirm permission to
+send images to Groq and that visible-item labels were checked by a person:
+
+```json
+{
+  "schema_version": 1,
+  "dataset_id": "consented-wardrobe-eval-v1",
+  "dataset_scope": "consented_real_photos",
+  "consent_confirmed": true,
+  "labels_human_verified": true,
+  "cases": [{
+    "id": "photo-001",
+    "image_file": "photo-001.jpg",
+    "expected_visible_items": [{
+      "category": "trousers",
+      "category_aliases": ["pants"],
+      "visible_color": "navy",
+      "color_aliases": ["dark blue"]
+    }]
+  }]
+}
+```
+
+Run only that benchmark with
+`.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --vision-manifest data\evaluation\private_vision\manifest.json`.
+The report aggregates exact normalized category/color/pattern alias precision
+and recall plus joint item matches, and counts images whose provider calls
+failed. It stores case IDs and labels, not image
+paths or image bytes; reports remain ignored and local. The consent flags are
+the operator's assertion, not an independent consent audit. This metric does
+not score detail prose, uncertainty quality, or body-inference behavior; use
+the human-review rubric for those.
 
 The local report records provider token usage when Groq returns it, provider
 and end-to-end latency, answer text, retrieved sources, and review criteria.

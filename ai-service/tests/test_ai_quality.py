@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,7 +11,13 @@ from unittest.mock import patch
 from app.schemas.chat import ChatTurn, FashionChatRequest
 from app.schemas.recommendations import OutfitRecommendationRequest
 from app.services import fashion_chat_service, outfit_recommendation_service as recommendations
-from scripts.run_live_evaluations import _run_text_case, _score_visible_items
+from scripts.run_live_evaluations import (
+    _load_external_vision_manifest,
+    _run_vision_case,
+    _run_text_case,
+    _score_visible_items,
+    _summarize_vision_results,
+)
 
 
 class ContextBudgetTests(unittest.TestCase):
@@ -242,7 +249,7 @@ class ContextBudgetTests(unittest.TestCase):
     def test_synthetic_vision_metric_accepts_known_category_and_color_aliases(self) -> None:
         expected = [
             {"category": "trousers", "category_aliases": ["pants"], "visible_color": "navy", "color_aliases": ["dark blue"]},
-            {"category": "hoodie", "category_aliases": ["hooded top"], "visible_color": "olive", "color_aliases": ["green"]},
+            {"category": "hoodie", "category_aliases": ["hooded top"], "visible_color": "olive", "color_aliases": ["green", "olive green"]},
         ]
         predicted = [
             {"category": "pants", "visible_color": "dark blue"},
@@ -251,7 +258,115 @@ class ContextBudgetTests(unittest.TestCase):
         score = _score_visible_items(expected, predicted)
         self.assertEqual(score["joint_item_matches"], 2)
         self.assertEqual(score["joint_match_rate"], 1.0)
-        self.assertIn("not real-world accuracy", score["scope"])
+        self.assertEqual(score["joint_item_precision"], 1.0)
+        self.assertIn("explicitly listed aliases", score["matching"])
+        self.assertFalse(score["pattern_evaluated"])
+        self.assertIsNone(score["pattern_precision"])
+
+    def test_vision_metric_requires_exact_alias_not_substring(self) -> None:
+        expected = [{"category": "top", "visible_color": "red"}]
+        predicted = [{"category": "crop top", "visible_color": "reddish"}]
+        score = _score_visible_items(expected, predicted)
+        self.assertEqual(score["category_matches"], 0)
+        self.assertEqual(score["color_matches"], 0)
+        self.assertEqual(score["joint_item_matches"], 0)
+        self.assertEqual(score["joint_item_precision"], 0.0)
+
+    def test_pattern_metrics_run_only_when_ground_truth_patterns_are_labeled(self) -> None:
+        expected = [{
+            "category": "shirt", "visible_color": "blue", "pattern": "striped",
+            "pattern_aliases": ["stripe"],
+        }]
+        predicted = [{"category": "shirt", "visible_color": "blue", "pattern": "stripe"}]
+        score = _score_visible_items(expected, predicted)
+        self.assertTrue(score["pattern_evaluated"])
+        self.assertEqual(score["pattern_recall"], 1.0)
+        self.assertEqual(score["pattern_precision"], 1.0)
+
+    def test_vision_manifest_requires_consent_and_human_checked_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "photo.jpg").write_bytes(b"local placeholder")
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "dataset_id": "local-test-set",
+                    "dataset_scope": "consented_real_photos",
+                    "consent_confirmed": True,
+                    "labels_human_verified": True,
+                    "cases": [{
+                        "id": "photo-1",
+                        "image_file": "photo.jpg",
+                        "expected_visible_items": [{"category": "top", "visible_color": "blue"}],
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            dataset_id, scope, cases = _load_external_vision_manifest(manifest_path)
+            self.assertEqual(dataset_id, "local-test-set")
+            self.assertEqual(scope, "consented_real_photos")
+            self.assertEqual(cases[0][0], root / "photo.jpg")
+            self.assertEqual(cases[0][1]["id"], "photo-1")
+
+            invalid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            invalid_manifest["consent_confirmed"] = False
+            manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "consent_confirmed"):
+                _load_external_vision_manifest(manifest_path)
+
+    def test_vision_summary_aggregates_counts_across_cases(self) -> None:
+        summary = _summarize_vision_results([
+            {"dataset_id": "set", "dataset_scope": "consented_real_photos", "label_matches": {
+                "expected_item_count": 2, "predicted_item_count": 2, "category_matches": 2,
+                "color_matches": 1, "pattern_expected_count": 0, "pattern_predicted_count": 0,
+                "pattern_matches": 0, "pattern_evaluated": False, "joint_item_matches": 1,
+            }},
+            {"dataset_id": "set", "dataset_scope": "consented_real_photos", "label_matches": {
+                "expected_item_count": 1, "predicted_item_count": 2, "category_matches": 1,
+                "color_matches": 1, "pattern_expected_count": 0, "pattern_predicted_count": 0,
+                "pattern_matches": 0, "pattern_evaluated": False, "joint_item_matches": 1,
+            }},
+            {"id": "failed-case", "error_type": "VisionProviderError"},
+        ])
+        self.assertEqual(summary["attempted_image_count"], 3)
+        self.assertEqual(summary["evaluated_image_count"], 2)
+        self.assertEqual(summary["failed_image_count"], 1)
+        self.assertEqual(summary["joint_item_recall"], 0.667)
+        self.assertEqual(summary["joint_item_precision"], 0.5)
+
+    def test_external_vision_case_scores_labels_without_recording_local_path(self) -> None:
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = Path(directory) / "private-photo.jpg"
+            image_path.write_bytes(b"private")
+            response = SimpleNamespace(
+                model="qwen/qwen3.8-27b",
+                description="A blue top.",
+                items=[SimpleNamespace(model_dump=lambda: {
+                    "category": "shirt", "visible_color": "blue", "pattern": "solid", "visible_details": ""
+                })],
+                uncertainties=[],
+            )
+            case = {
+                "id": "photo-1",
+                "expected_visible_items": [{"category": "shirt", "visible_color": "blue"}],
+            }
+            with (
+                patch("scripts.run_live_evaluations._image_data_url", return_value="data:image/jpeg;base64,AA=="),
+                patch("scripts.run_live_evaluations.analyze_image", return_value=response),
+            ):
+                result = _run_vision_case(
+                    image_path,
+                    expected_case=case,
+                    dataset_id="local-test-set",
+                    dataset_scope="consented_real_photos",
+                )
+        self.assertEqual(result["label_matches"]["joint_item_recall"], 1.0)
+        self.assertEqual(result["dataset_scope"], "consented_real_photos")
+        self.assertNotIn("image_path", result)
+        self.assertNotIn(str(image_path), json.dumps(result))
 
 
 class OutfitRecommendationSafetyTests(unittest.TestCase):

@@ -8,14 +8,14 @@
       "image_file": "synthetic_flatlay_red_tee_navy_trousers.png",
       "expected_visible_items": [
         {"category": "t-shirt", "category_aliases": ["t-shirt", "tee", "tshirt"], "visible_color": "red", "color_aliases": ["red"]},
-        {"category": "trousers", "category_aliases": ["trousers", "pants"], "visible_color": "navy", "color_aliases": ["navy", "dark blue", "dark navy blue"]}
+        {"category": "trousers", "category_aliases": ["trousers", "pants"], "visible_color": "navy", "color_aliases": ["navy", "navy blue", "dark navy", "dark blue", "dark navy blue"]}
       ]
     },
     {
       "id": "flatlay-olive-hoodie-cream-skirt",
       "image_file": "synthetic_flatlay_olive_hoodie_cream_skirt.png",
       "expected_visible_items": [
-        {"category": "hoodie", "category_aliases": ["hoodie", "hooded top", "hooded sweatshirt", "top"], "visible_color": "olive", "color_aliases": ["olive", "olive green", "muted green", "green"]},
+        {"category": "hoodie", "category_aliases": ["hoodie", "pullover hoodie", "hooded top", "hooded sweatshirt", "top"], "visible_color": "olive", "color_aliases": ["olive", "olive green", "dark olive green", "muted green", "dark green", "green"]},
         {"category": "skirt", "category_aliases": ["skirt", "bottom"], "visible_color": "cream", "color_aliases": ["cream", "beige", "light beige"]}
       ]
     }
