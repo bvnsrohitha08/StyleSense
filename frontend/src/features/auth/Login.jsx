@@ -14,11 +14,19 @@ import {
 } from '../../utils/validators.js';
 
 function Login() {
-  const { isAuthenticated, isInitializing, login } = useAuth();
+  const {
+    isAuthenticated,
+    isInitializing,
+    sessionNotice,
+    clearSessionNotice,
+    login,
+  } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [submitError, setSubmitError] = useState('');
+  const displayedError = submitError || sessionNotice;
+  const errorTitle = submitError ? 'Could not sign in' : 'Session expired';
 
   const {
     register,
@@ -44,6 +52,7 @@ function Login() {
   const onSubmit = async (values) => {
     if (isSubmitting) return;
     setSubmitError('');
+    clearSessionNotice();
 
     try {
       await login({
@@ -73,13 +82,16 @@ function Login() {
         noValidate
         className="auth-form"
       >
-        {submitError && (
+        {displayedError && (
           <ErrorMessage
-            variant="error"
-            title="Could not sign in"
-            message={submitError}
+            variant={submitError ? 'error' : 'warning'}
+            title={errorTitle}
+            message={displayedError}
             dismissible
-            onDismiss={() => setSubmitError('')}
+            onDismiss={() => {
+              setSubmitError('');
+              clearSessionNotice();
+            }}
           />
         )}
 
