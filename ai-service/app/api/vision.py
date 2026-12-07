@@ -17,7 +17,7 @@ router = APIRouter(prefix="/vision", tags=["Image understanding"])
 )
 def analyze(request: VisionAnalyzeRequest) -> VisionAnalyzeResponse:
     try:
-        description, model = analyze_image(request.prompt, request.image_url)
+        response = analyze_image(request.prompt, request.image_url)
     except AIConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -28,4 +28,4 @@ def analyze(request: VisionAnalyzeRequest) -> VisionAnalyzeResponse:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI vision provider is temporarily unavailable",
         ) from exc
-    return VisionAnalyzeResponse(description=description, model=model)
+    return response

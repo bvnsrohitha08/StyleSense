@@ -105,7 +105,7 @@ to 5 MiB by default. Example request:
 }
 ```
 
-Response: `{ "description": "...", "model": "qwen/qwen3.8-27b" }`.
+Response is structured JSON: `{ "description": "...", "items": [{"category": "jacket", "visible_color": "navy", "pattern": "solid", "visible_details": "button front"}], "uncertainties": [], "model": "qwen/qwen3.8-27b" }`.
 The endpoint and assistant image path send the image to Groq for inference;
 they do not save it. Do not send `private://` references or a user's image
 unless the backend has authorized access and provided a URL or data URL that
@@ -122,8 +122,12 @@ services.
 
 The first embedding operation downloads the selected FastEmbed model to the
 local model cache. The checked-in `data/knowledge/` directory is the startup
-source; non-empty `.json`, `.md`, and `.txt` files are read as documents. Empty
-placeholder files are skipped. The service builds the initial index on the
+source; non-empty `.json`, `.md`, and `.txt` files are read as documents. The
+seven JSON manifests hold 19 original summaries and project-authored guidance.
+Each record carries source title, author, publisher, year/date, URL, reuse
+license, access date, limitations, and review status. External summaries are
+limited to CC BY 4.0 or U.S. federal public-domain material; no NC/ND source is
+included. Empty placeholder files are skipped. The service builds the initial index on the
 first RAG request when this directory contains documents. Add or replace
 documents through the protected ingestion endpoint:
 
@@ -163,6 +167,76 @@ search acts as cosine similarity. The default dimension of 384 is compatible
 with the backend's vector-index default; the services still keep separate
 indexes and metadata. Changing the embedding model or dimension requires a
 complete AI-service re-ingestion.
+
+### Validate, chunk, ingest, and evaluate the checked-in corpus
+
+From `ai-service/` in PowerShell, use the project virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_knowledge
+.\.venv\Scripts\python.exe -m scripts.build_knowledge_index
+.\.venv\Scripts\python.exe -m scripts.evaluate_retrieval
+```
+
+Validation enforces the seven-manifest schema, source references, required
+provenance fields, approved reuse-license classes, deduplication and ingestion
+size limits. The ingestion pipeline splits documents into overlapping chunks,
+embeds them with FastEmbed, and atomically replaces the shared local FAISS
+index. It prints document and chunk counts. It refuses to replace an existing
+index unless `--replace-existing` is supplied; inspect that the full checked-in
+corpus is the intended replacement before using that flag. The generated index
+is local and gitignored; it is not uploaded to GitHub.
+
+`data/evaluation/rag_queries.json` contains 24 human-authored questions with
+expected source URLs. The retrieval evaluator reports Recall@5 and MRR@5 and
+currently requires Recall@5 of at least 0.75. These measure source retrieval,
+not the truth or helpfulness of generated answers. Prompt and recommendation
+quality still require human review and live-provider evaluation.
+
+### Wardrobe-aware outfit recommendations
+
+`POST /recommendations/outfits` is an internal, stateless generation endpoint
+protected by `X-AI-Service-Secret`. The backend must send only authorized,
+user-owned wardrobe items and bounded preferences. The AI service returns
+candidate IDs, rationale, a heuristic model confidence score, caveats, model,
+and cited shared-knowledge sources. It rejects IDs outside the supplied list.
+The backend must revalidate ownership and persist the result; this endpoint
+does not access application tables or write recommendations.
+
+Example request:
+
+```json
+{
+  "message": "Suggest a comfortable outfit for dinner.",
+  "occasion": "dinner",
+  "wardrobe_items": [
+    {"item_id": 31, "name": "Blue shirt", "category": "top", "color": "blue", "fabric": "cotton", "tags": []},
+    {"item_id": 42, "name": "Black trousers", "category": "bottom", "color": "black", "fabric": "wool blend", "tags": []}
+  ],
+  "style_preferences": ["minimal"],
+  "comfort_constraints": ["easy movement"],
+  "max_outfits": 2
+}
+```
+
+### Local quality checks and limits
+
+Run offline tests with `python -m unittest discover -s tests -v`. They validate
+schemas, prompt assembly, context limits, image input validation, citation
+preservation, and backend-owned wardrobe-ID checks using deterministic
+provider fakes. They do not call Groq. Live GPT-OSS and Qwen behavior requires a
+valid local `GROQ_API_KEY`; never put the key in a chat, fixture, or Git. Vision
+quality needs a consented, representative image set with human-checked garment
+labels. No such image benchmark is checked in, so no image-identification
+accuracy or body-proportion score is claimed. The safe behavior is to describe
+visible clothing only, record uncertainty, and never infer a person's body
+measurements, health, age, ethnicity, or body category from an image.
+
+The service bounds chat history to 12,000 combined characters, externally
+supplied knowledge context to 8,000 characters, and user context to 30,000
+characters. These caps reduce runaway prompt size; they are not a latency
+service-level guarantee. Provider latency and token use must be measured with
+the deployed key, network, and model configuration.
 
 The mock API's assistant contract is separate: it creates a conversation at
 `POST /api/conversations`, then accepts `{"content": "..."}` at
@@ -212,3 +286,12 @@ real backend should load owned records and validate returned IDs before writes.
 - `RAG_INDEX_DIR`, `RAG_DOCUMENTS_DIR`: service-relative or absolute paths.
 - `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`: character chunking settings.
 - `RAG_TOP_K`, `RAG_MIN_SCORE`: retrieval count and cosine-score threshold.
+
+The default IDs are pinned in `.env.example`: `openai/gpt-oss-120b` for text
+and `qwen/qwen3.8-27b` for image inputs. The Qwen route requests JSON object
+mode and validates the returned clothing observations against a strict
+Pydantic response schema. These model capabilities were checked against the
+[Groq GPT-OSS model page](https://console.groq.com/docs/model/openai/gpt-oss-120b),
+[Groq Qwen model page](https://console.groq.com/docs/model/qwen/qwen3.8-27b),
+and [Groq vision guide](https://console.groq.com/docs/vision) on 2026-12-07;
+provider model availability and limits can change.

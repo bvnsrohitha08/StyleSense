@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 
 from app.api import fashion_assistant, knowledge_ingestion
-from app.rag.document_loader import SourceDocument
+from app.rag.document_loader import SourceDocument, load_documents
 from app.rag.ingestion_pipeline import IngestionResult
 from app.schemas.chat import FashionChatRequest
 from app.schemas.knowledge import KnowledgeIngestionRequest
@@ -125,6 +125,15 @@ class RAGEndpointTests(unittest.TestCase):
             response = fashion_assistant.chat(FashionChatRequest(message="What fabric works well in hot weather?"))
             self.assertEqual(response.sources[0].source, "fashion-guides/linen-care")
             self.assertTrue(any("Linen is breathable and useful" in item["content"] for item in generated_messages))
+
+    def test_manifest_loader_preserves_source_license_and_attribution(self) -> None:
+        documents = load_documents()
+        self.assertEqual(len(documents), 19)
+        researched = next(item for item in documents if item.source.startswith("https://doi.org/"))
+        self.assertTrue(researched.source_title)
+        self.assertTrue(researched.publisher)
+        self.assertIn("CC BY", researched.source_license)
+        self.assertTrue(researched.license_url.startswith("https://creativecommons.org/"))
 
 
 if __name__ == "__main__":

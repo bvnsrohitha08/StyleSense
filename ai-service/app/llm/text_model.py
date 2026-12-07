@@ -13,6 +13,7 @@ def generate_text(
     max_completion_tokens: int = 900,
     temperature: float | None = None,
     reasoning_effort: str | None = None,
+    response_format: dict[str, Any] | None = None,
 ) -> str:
     """Generate a text response with the configured Groq key and selected model."""
     parameters: dict[str, Any] = {
@@ -24,5 +25,7 @@ def generate_text(
         parameters["temperature"] = temperature
     if reasoning_effort is not None:
         parameters["reasoning_effort"] = reasoning_effort
+    if response_format is not None:
+        parameters["response_format"] = response_format
     completion = get_groq_client().chat.completions.create(**parameters)
     return (completion.choices[0].message.content or "").strip()

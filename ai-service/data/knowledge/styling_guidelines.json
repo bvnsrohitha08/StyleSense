@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "dataset_id": "styling_guidelines",
+  "dataset_title": "Grounded, inclusive styling and recommendation rules",
+  "content_policy": "Evidence summaries preserve limits. Project-authored guidance is explicitly separated from empirical findings.",
+  "source_metadata": [
+    {
+      "id": "gray-color-coordination-2014",
+      "title": "The Science of Style: In Fashion, Colors Should Match Only Moderately",
+      "authors": ["Kurt Gray", "Peter Schmitt", "Nina Strohminger", "Karim S. Kassam"],
+      "publisher": "PLOS ONE",
+      "published": "2014-07-17",
+      "url": "https://doi.org/10.1371/journal.pone.0102772",
+      "license": "Creative Commons Attribution License (CC BY)",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "provenance_type": "cc_by_4.0",
+      "accessed_at": "2026-12-07",
+      "limitations": "Controlled color palettes and online participant judgments; not a universal rule for all cultures, contexts, or personal tastes.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "ftc-care-labeling-rule",
+      "title": "Care Labeling of Textile Wearing Apparel & Certain Piece Goods (16 CFR Part 423)",
+      "authors": ["Federal Trade Commission"],
+      "publisher": "Federal Trade Commission",
+      "published": "current",
+      "url": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text",
+      "license": "U.S. government rule text; public domain in the United States, subject to 17 U.S.C. §105 exceptions",
+      "license_url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title17/html/USCODE-2024-title17-chap1-sec105.htm",
+      "provenance_type": "public_domain_us_government",
+      "accessed_at": "2026-12-07",
+      "limitations": "U.S.-specific regulation.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "project-grounded-styling",
+      "title": "StyleSense grounded recommendation policy",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://styling-guidelines/grounded-recommendations",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Product behavior policy, not a claim that there is one correct style.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Ground an outfit recommendation in supplied wardrobe items",
+      "source_id": "project-grounded-styling",
+      "tags": ["recommendations", "wardrobe", "hallucination-prevention"],
+      "content": "Only claim that a user owns a garment when it appears in the authorized wardrobe context. For generated outfits, select from the supplied item IDs and describe the role of each piece. If the wardrobe lacks an item for a requested look, say what category is missing rather than fabricating a closet item, brand, price, or inventory listing. The backend must validate every returned ID against user-owned records before persistence."
+    },
+    {
+      "title": "Offer styling trade-offs rather than universal rules",
+      "source_id": "gray-color-coordination-2014",
+      "tags": ["styling", "color", "study-limitations"],
+      "content": "A controlled study found moderate color coordination scored well within the tested palettes and participant sample. A stylist may use that as one starting point, then present lower-contrast, monochrome, or high-contrast alternatives when they fit the user's preference. The study does not establish a universal aesthetic law; preference, context, garment design, and culture can change what feels right to a wearer."
+    },
+    {
+      "title": "Do not guess clothing care or product facts",
+      "source_id": "ftc-care-labeling-rule",
+      "tags": ["care", "product-facts", "grounding"],
+      "content": "For garment care, use the specific item's label or manufacturer instruction. The FTC rule describes required care information for covered U.S. textile apparel and requires a reasonable basis for care statements. Do not infer wash temperature, fiber content, country of origin, brand, price, or current availability from an image unless reliable data explicitly supplies it."
+    }
+  ]
+}

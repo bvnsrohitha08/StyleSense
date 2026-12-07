@@ -97,6 +97,13 @@ def generate_fashion_reply(request: FashionChatRequest) -> tuple[str, str, list[
             "source": str(item["source"]),
             "chunk_index": int(item["chunk_index"]),
             "score": float(item["score"]),
+            "source_title": item.get("source_title"),
+            "publisher": item.get("publisher"),
+            "source_license": item.get("source_license"),
+            "license_url": item.get("license_url"),
+            "accessed_at": item.get("accessed_at"),
+            "provenance_type": item.get("provenance_type"),
+            "source_metadata": item.get("source_metadata"),
         }
         for item in retrieved
     ]

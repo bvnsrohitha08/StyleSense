@@ -54,14 +54,21 @@ class VisionModelRoutingTests(unittest.TestCase):
             max_completion_tokens=1200,
             temperature=0.7,
             reasoning_effort="none",
+            response_format=None,
         )
+
+    def test_vision_wrapper_can_request_json_mode(self) -> None:
+        messages = [{"role": "user", "content": "Describe this clothing."}]
+        with patch("app.llm.vision_model.generate_text", return_value="{}") as generate:
+            vision_model.generate_vision_text(messages, json_mode=True)
+        self.assertEqual(generate.call_args.kwargs["response_format"], {"type": "json_object"})
 
     def test_vision_endpoint_builds_multimodal_input_and_returns_vision_model(self) -> None:
         captured: list[dict[str, object]] = []
 
-        def fake_generate(messages):
+        def fake_generate(messages, **kwargs):
             captured.extend(messages)
-            return "A navy jacket with a checked shirt."
+            return '{"description":"A navy jacket with a checked shirt.","items":[{"category":"jacket","visible_color":"navy","pattern":"","visible_details":"outer layer"}],"uncertainties":[]}'
 
         request = VisionAnalyzeRequest(
             prompt="Describe the jacket.",
@@ -70,10 +77,23 @@ class VisionModelRoutingTests(unittest.TestCase):
         with patch.object(vision_service, "generate_vision_text", side_effect=fake_generate):
             response = vision_service.analyze_image(request.prompt, request.image_url)
 
-        self.assertEqual(response[1], "qwen/qwen3.8-27b")
+        self.assertEqual(response.model, "qwen/qwen3.8-27b")
+        self.assertEqual(response.items[0].category, "jacket")
         user_content = captured[-1]["content"]
         self.assertIsInstance(user_content, list)
         self.assertEqual(user_content[1]["image_url"]["url"], request.image_url)
+
+    def test_vision_rejects_malformed_or_extra_model_output(self) -> None:
+        request = VisionAnalyzeRequest(prompt="Describe the item.", image_url=_png_data_url())
+        for answer in (
+            "not json",
+            '{"description":"jacket","unknown":"fabric"}',
+            '{"description":"","items":[],"uncertainties":[]}',
+        ):
+            with self.subTest(answer=answer):
+                with patch.object(vision_service, "generate_vision_text", return_value=answer):
+                    with self.assertRaises(vision_service.VisionProviderError):
+                        vision_service.analyze_image(request.prompt, request.image_url)
 
     def test_assistant_selects_qwen_for_images_and_gpt_oss_for_text(self) -> None:
         class FakeRAG:

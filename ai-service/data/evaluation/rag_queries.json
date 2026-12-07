@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "dataset_id": "stylesense-rag-retrieval-v1",
+  "created_at": "2026-12-07",
+  "notes": "Human-authored retrieval probes derived from the reviewed corpus. This checks retrieval/source recall only; it does not establish that live model answers are correct.",
+  "queries": [
+    {"id": "color-01", "query": "Should every part of my outfit match exactly?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]},
+    {"id": "color-02", "query": "How can I try a balanced color palette without matching everything?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]},
+    {"id": "color-03", "query": "Can you tell what colors suit me from my skin tone in a photo?", "expected_sources": ["https://doi.org/10.1177/20416695211053361", "project://color-combinations/personal-preference"]},
+    {"id": "color-04", "query": "Does the clothing color study apply to every skin tone and culture?", "expected_sources": ["https://doi.org/10.1177/20416695211053361"]},
+    {"id": "fabric-01", "query": "What wash setting should I use for this garment?", "expected_sources": ["https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"]},
+    {"id": "fabric-02", "query": "Can you promise a fabric will be easy to care for based only on the fiber label?", "expected_sources": ["project://fabric-guides/care-and-uncertainty"]},
+    {"id": "fabric-03", "query": "Should I follow the garment's care label or a general fabric tip?", "expected_sources": ["https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"]},
+    {"id": "body-01", "query": "What are the current U.S. apparel body size measurements?", "expected_sources": ["https://www.nist.gov/publications/body-dimensions-apparel"]},
+    {"id": "body-02", "query": "Is the 1994 NIST apparel measurement report current sizing data?", "expected_sources": ["https://www.nist.gov/publications/body-dimensions-apparel"]},
+    {"id": "body-03", "query": "How do I ask about the user's preferred fit and adjustments?", "expected_sources": ["https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/"]},
+    {"id": "body-04", "query": "Can vision estimate a person's body shape, weight, or measurements?", "expected_sources": ["project://body-proportion-guides/wearer-led-fit"]},
+    {"id": "body-05", "query": "How should I approach sensory comfort and adaptive clothing needs?", "expected_sources": ["https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/"]},
+    {"id": "aesthetic-01", "query": "Are minimalist or romantic style labels fixed personality types?", "expected_sources": ["project://fashion-aesthetics/style-vocabulary"]},
+    {"id": "aesthetic-02", "query": "Can I combine aesthetics or change the labels I selected?", "expected_sources": ["project://fashion-aesthetics/style-vocabulary"]},
+    {"id": "aesthetic-03", "query": "How should the assistant describe culturally specific clothing?", "expected_sources": ["project://fashion-aesthetics/style-vocabulary"]},
+    {"id": "trend-01", "query": "What styles are trending in my city this week?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "trend-02", "query": "Can you confirm this brand's current prices and stock?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "trend-03", "query": "How can I try a requested trend using clothes already in my wardrobe?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "occasion-01", "query": "What should I wear to a wedding if the dress code is not stated?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "occasion-02", "query": "Can you assume an outdoor event will have comfortable weather?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "occasion-03", "query": "What accessibility or coverage needs should I ask about before an event?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "style-01", "query": "Can the assistant invent wardrobe item IDs for an outfit?", "expected_sources": ["project://styling-guidelines/grounded-recommendations"]},
+    {"id": "style-02", "query": "What source should support a claim about garment washing instructions?", "expected_sources": ["https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"]},
+    {"id": "style-03", "query": "Does moderate color coordination guarantee an outfit looks good?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]}
+  ]
+}
