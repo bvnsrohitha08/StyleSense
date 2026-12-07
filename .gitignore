@@ -73,6 +73,10 @@ Thumbs.db
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
+!backend/data/database/.gitkeep
+
+# Database backups
+backups/
 
 # Flask instance data
 backend/instance/*

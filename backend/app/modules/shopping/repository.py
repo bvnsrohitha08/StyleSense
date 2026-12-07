@@ -211,9 +211,6 @@ def add_to_wishlist(
     if product is None:
         raise RecordNotFoundError("Active product not found.")
 
-    clean_status = _normalize_shopping_status(status)
-    clean_notes = _normalize_notes(notes)
-
     existing = db.scalars(
         select(WishlistItem).where(
             WishlistItem.user_id == user_id,

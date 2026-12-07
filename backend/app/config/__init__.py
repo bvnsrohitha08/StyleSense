@@ -1,4 +1,4 @@
-﻿"""Compatibility bridge to ``backend/app/config.py``.
+"""Compatibility bridge to ``backend/app/config.py``.
 
 An earlier Flask scaffold created an empty ``app/config/`` package directory,
 which takes precedence over ``app/config.py`` in Python's module resolution.
