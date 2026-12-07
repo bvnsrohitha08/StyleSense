@@ -17,6 +17,16 @@ should send the authenticated user's bounded context and authorized history to
 this service; the backend remains responsible for ownership checks and
 persisting validated results.
 
+The refreshed production backend also has its own `/api/v1/assistant` path:
+that implementation currently retrieves user-scoped context from its database
+and calls its configured Groq-compatible provider directly. It does not call
+this AI service. Keep those responsibilities explicit during system
+integration: the backend owns private user data and persistence; this service
+owns model generation and the shared fashion-guide index. A future adapter
+should pass only authorized, bounded backend context and retrieved snippets to
+this service, then map `reply` and `model` back to the backend response. Avoid
+configuring both paths to generate the same assistant turn.
+
 ## Local setup
 
 From `ai-service/` in PowerShell:
