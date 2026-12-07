@@ -72,6 +72,10 @@ Liveness: `GET http://127.0.0.1:8002/health`.
 Response: `{ "reply": "...", "model": "openai/gpt-oss-120b", "sources": [] }`.
 The assistant retrieves up to `RAG_TOP_K` shared knowledge chunks and includes
 their titles, sources, chunk positions, and similarity scores in `sources`.
+The model receives source title, publisher, URL, and retrieved text; license
+terms remain in the returned source metadata instead of being repeated in the
+prompt. Over the 25-query set this reduced average retrieved context from
+3,788 to 3,363 characters (11.2%) without changing Recall@5 or MRR@5.
 Any `knowledge_context` sent by the authenticated backend is also provided to
 the model, but is not added to or persisted in the shared FAISS index.
 

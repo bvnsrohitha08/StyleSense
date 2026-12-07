@@ -14,7 +14,6 @@ def build_retrieved_context(results: list[dict[str, Any]], *, max_chars: int = 1
             for value in (
                 item.get("source_title") or metadata.get("title"),
                 metadata.get("publisher"),
-                item.get("source_license") or metadata.get("license"),
             )
             if value
         )
