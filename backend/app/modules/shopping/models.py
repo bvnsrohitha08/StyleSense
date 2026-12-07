@@ -91,9 +91,15 @@ class Product(Base):
 
 
 class WishlistItem(Base):
-    """User wishlist bookmark for a catalog product."""
+    """User shopping list / wishlist bookmark for a catalog product."""
 
     __tablename__ = "wishlist_items"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'purchased')",
+            name="status_valid",
+        ),
+    )
 
     user_id: Mapped[int] = mapped_column(
         Integer,
@@ -105,9 +111,23 @@ class WishlistItem(Base):
         ForeignKey("products.id", ondelete="CASCADE"),
         primary_key=True,
     )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="pending",
+        server_default=text("'pending'"),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
         server_default=func.now(),
         nullable=False,
     )

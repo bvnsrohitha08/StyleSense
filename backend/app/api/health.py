@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -10,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.dependencies import get_db
 from app.schemas.health import DatabaseHealthResponse, HealthResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Health"])
 
@@ -35,8 +39,8 @@ def get_database_health(db: Session = Depends(get_db)) -> DatabaseHealthResponse
         result = db.execute(text("SELECT 1")).scalar_one()
         if result == 1:
             return DatabaseHealthResponse(status="ok", database="connected")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Database health check failed: %s", type(exc).__name__)
 
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

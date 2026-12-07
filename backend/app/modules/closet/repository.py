@@ -119,7 +119,9 @@ def list_clothing_items(
     subcategory: str | None = None,
     color: str | None = None,
     fabric: str | None = None,
+    size: str | None = None,
     brand_id: int | None = None,
+    tags: list[str] | None = None,
     search_query: str | None = None,
     include_inactive: bool = False,
     limit: int = 20,
@@ -143,8 +145,21 @@ def list_clothing_items(
         stmt = stmt.where(ClothingItem.color.ilike(color.strip()))
     if fabric is not None and fabric.strip():
         stmt = stmt.where(ClothingItem.fabric.ilike(fabric.strip()))
+    if size is not None and size.strip():
+        stmt = stmt.where(ClothingItem.size.ilike(size.strip()))
     if brand_id is not None:
         stmt = stmt.where(ClothingItem.brand_id == brand_id)
+    if tags:
+        for raw_tag in tags:
+            clean_tag = raw_tag.strip().lower()
+            if clean_tag:
+                json_elem = func.json_each(ClothingItem.tags).table_valued("value")
+                stmt = stmt.where(
+                    select(1)
+                    .select_from(json_elem)
+                    .where(func.lower(json_elem.c.value) == clean_tag)
+                    .exists()
+                )
     if search_query is not None and search_query.strip():
         pattern = f"%{escape_like(search_query.strip())}%"
         stmt = stmt.where(ClothingItem.name.ilike(pattern, escape="\\"))
