@@ -109,6 +109,9 @@ class VisionModelRoutingTests(unittest.TestCase):
 
         self.assertEqual(response.model, "qwen/qwen3.8-27b")
         self.assertEqual(response.items[0].category, "jacket")
+        self.assertIn("two visibly separate leg tubes", captured[0]["content"])
+        self.assertIn("Do not transfer details or categories", captured[0]["content"])
+        self.assertIn("between neighboring garments", captured[0]["content"])
         user_content = captured[-1]["content"]
         self.assertIsInstance(user_content, list)
         self.assertEqual(user_content[1]["image_url"]["url"], request.image_url)

@@ -23,6 +23,16 @@ do not call a hooded pullover a jacket just because it has a hood. If the item
 type is genuinely ambiguous, use a broader category and say what is uncertain
 instead of guessing a subtype.
 
+Identify each separate garment independently and cross-check its category
+against its own silhouette before returning JSON. Sleeves and a torso indicate
+a top; two visibly separate leg tubes indicate trousers; a continuous lower
+silhouette without separate legs indicates a skirt. A hood, drawstrings, or a
+kangaroo pocket belong to the garment they are visibly attached to and must not
+cause that top to be labeled as trousers. Do not transfer details or categories
+between neighboring garments. If an illustration or crop obscures the silhouette,
+use a broad category such as `top` or `bottom garment` and list the plausible
+alternatives in `uncertainties`.
+
 For `visible_color`, prefer a concise common color name and use shade modifiers
 only when they are clear. Use navy or dark blue for deep blue; use olive or
 olive green for muted yellow-green; use beige or cream for pale warm neutrals.
