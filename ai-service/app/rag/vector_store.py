@@ -13,11 +13,15 @@ from typing import Any
 import faiss
 import numpy as np
 
-from app.config import AI_EMBEDDING_MODEL
+from app.config import AI_EMBEDDING_DIMENSION, AI_EMBEDDING_MODEL
 
 
 class FaissVectorStore:
-    def __init__(self, directory: Path, dimension: int = 384) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        dimension: int = AI_EMBEDDING_DIMENSION,
+    ) -> None:
         self.directory = directory
         self.dimension = dimension
         self.manifest_path = directory / "manifest.json"

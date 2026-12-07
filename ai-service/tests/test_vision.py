@@ -1,0 +1,107 @@
+"""Regression checks for image validation and text/vision model routing."""
+
+from __future__ import annotations
+
+import base64
+import unittest
+from unittest.mock import patch
+
+from app.schemas.chat import FashionChatRequest
+from app.schemas.vision import VisionAnalyzeRequest
+from app.llm import vision_model
+from app.services import fashion_chat_service, vision_service
+from app.utils.image_input import validate_image_reference
+
+
+def _png_data_url() -> str:
+    signature = b"\x89PNG\r\n\x1a\n"
+    return "data:image/png;base64," + base64.b64encode(signature).decode("ascii")
+
+
+class ImageReferenceTests(unittest.TestCase):
+    def test_accepts_bounded_data_url_and_configured_cloudinary_url(self) -> None:
+        self.assertEqual(validate_image_reference(_png_data_url()), _png_data_url())
+        self.assertEqual(
+            validate_image_reference("https://res.cloudinary.com/stylesense/image/upload/item.png"),
+            "https://res.cloudinary.com/stylesense/image/upload/item.png",
+        )
+
+    def test_rejects_local_or_unapproved_image_urls(self) -> None:
+        for value in (
+            "file:///C:/private/item.png",
+            "http://res.cloudinary.com/item.png",
+            "https://example.com/item.png",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_image_reference(value)
+
+    def test_rejects_image_signature_mismatch(self) -> None:
+        fake_png = "data:image/png;base64," + base64.b64encode(b"not a png").decode("ascii")
+        with self.assertRaises(ValueError):
+            VisionAnalyzeRequest(image_url=fake_png)
+
+
+class VisionModelRoutingTests(unittest.TestCase):
+    def test_vision_wrapper_uses_configured_model_through_shared_text_client(self) -> None:
+        messages = [{"role": "user", "content": "Read this label."}]
+        with patch("app.llm.vision_model.generate_text", return_value="Cotton") as generate:
+            result = vision_model.generate_vision_text(messages)
+
+        self.assertEqual(result, "Cotton")
+        generate.assert_called_once_with(
+            messages,
+            model="qwen/qwen3.8-27b",
+            max_completion_tokens=1200,
+            temperature=0.7,
+            reasoning_effort="none",
+        )
+
+    def test_vision_endpoint_builds_multimodal_input_and_returns_vision_model(self) -> None:
+        captured: list[dict[str, object]] = []
+
+        def fake_generate(messages):
+            captured.extend(messages)
+            return "A navy jacket with a checked shirt."
+
+        request = VisionAnalyzeRequest(
+            prompt="Describe the jacket.",
+            image_url=_png_data_url(),
+        )
+        with patch.object(vision_service, "generate_vision_text", side_effect=fake_generate):
+            response = vision_service.analyze_image(request.prompt, request.image_url)
+
+        self.assertEqual(response[1], "qwen/qwen3.8-27b")
+        user_content = captured[-1]["content"]
+        self.assertIsInstance(user_content, list)
+        self.assertEqual(user_content[1]["image_url"]["url"], request.image_url)
+
+    def test_assistant_selects_qwen_for_images_and_gpt_oss_for_text(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        captured_vision: list[dict[str, object]] = []
+
+        def fake_vision(messages):
+            captured_vision.extend(messages)
+            return "A blue denim jacket."
+
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(fashion_chat_service, "generate_vision_text", side_effect=fake_vision),
+            patch.object(fashion_chat_service, "generate_text", return_value="Text-only answer."),
+        ):
+            image_reply = fashion_chat_service.generate_fashion_reply(
+                FashionChatRequest(message="What garment is shown?", image_url=_png_data_url())
+            )
+            text_reply = fashion_chat_service.generate_fashion_reply(
+                FashionChatRequest(message="What is a good casual fabric?")
+            )
+
+        self.assertEqual(image_reply[1], "qwen/qwen3.8-27b")
+        self.assertEqual(text_reply[1], "openai/gpt-oss-120b")
+        self.assertIsInstance(captured_vision[-1]["content"], list)
+
+
+if __name__ == "__main__":
+    unittest.main()

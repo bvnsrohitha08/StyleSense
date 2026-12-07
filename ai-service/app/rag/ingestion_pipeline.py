@@ -8,6 +8,7 @@ from typing import Iterable
 
 from app.config import (
     AI_EMBEDDING_MODEL,
+    AI_EMBEDDING_DIMENSION,
     RAG_CHUNK_OVERLAP,
     RAG_CHUNK_SIZE,
     RAG_INDEX_DIR,
@@ -27,7 +28,10 @@ class IngestionResult:
 
 class RAGPipeline:
     def __init__(self) -> None:
-        self.store = FaissVectorStore(RAG_INDEX_DIR, dimension=384)
+        self.store = FaissVectorStore(
+            RAG_INDEX_DIR,
+            dimension=AI_EMBEDDING_DIMENSION,
+        )
 
     def ensure_index(self) -> None:
         self.store.load()
