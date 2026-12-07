@@ -1,5 +1,8 @@
 # StyleSense AI Service
 
+See [the AI integration checklist audit](docs/ai-completion-audit.md) for the
+current evidence and remaining live or human-review steps.
+
 Standalone FastAPI service for GroqCloud-backed fashion assistant work. Text
 chat uses `openai/gpt-oss-120b`; image requests use `qwen/qwen3.8-27b`. Both
 models use the same server-side `GROQ_API_KEY`. This service is separate
