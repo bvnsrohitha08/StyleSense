@@ -15,12 +15,23 @@ GROQ_CHAT_MODEL = os.getenv(
     "GROQ_CHAT_MODEL",
     "openai/gpt-oss-120b",
 ).strip()
+GROQ_VISION_MODEL = os.getenv(
+    "GROQ_VISION_MODEL",
+    "qwen/qwen3.8-27b",
+).strip()
 GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "30"))
 AI_SERVICE_SECRET = os.getenv("AI_SERVICE_SECRET", "").strip()
 AI_EMBEDDING_MODEL = os.getenv(
     "AI_EMBEDDING_MODEL",
     "BAAI/bge-small-en-v1.5",
 ).strip()
+AI_EMBEDDING_DIMENSION = int(os.getenv("AI_EMBEDDING_DIMENSION", "384"))
+VISION_MAX_IMAGE_BYTES = int(os.getenv("VISION_MAX_IMAGE_BYTES", str(5 * 1024 * 1024)))
+VISION_ALLOWED_IMAGE_HOSTS = tuple(
+    host.strip().lower().rstrip(".")
+    for host in os.getenv("VISION_ALLOWED_IMAGE_HOSTS", "res.cloudinary.com").split(",")
+    if host.strip()
+)
 
 
 def _service_path(name: str, default: Path) -> Path:
