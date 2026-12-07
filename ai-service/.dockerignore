@@ -1,0 +1,46 @@
+# Python virtual environments & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Model caches & generated FAISS indexes (mounted at runtime)
+.cache/
+*.safetensors
+*.onnx
+*.faiss
+*.index
+data/vector_store/shared/*
+!data/vector_store/shared/.gitkeep
+data/vector_store/users/*
+!data/vector_store/users/.gitkeep
+data/user_documents/*
+!data/user_documents/.gitkeep
+
+# Tests & logs
+tests/
+*.log
+logs/
+
+# VCS & OS metadata
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
+
+# Local training and experiment artifacts
+experiments/
+notebooks/
+mlruns/
+mlartifacts/
+*.pt
+*.pth
+*.bin
+*.ckpt

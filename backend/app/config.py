@@ -113,6 +113,21 @@ class Settings(BaseSettings):
         le=120.0,
         alias="AI_TIMEOUT_SECONDS",
     )
+    ai_service_url: str = Field(
+        default="http://127.0.0.1:8002",
+        alias="AI_SERVICE_URL",
+    )
+    ai_service_secret: str = Field(default="", alias="AI_SERVICE_SECRET")
+    ai_service_timeout_seconds: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=120.0,
+        alias="AI_SERVICE_TIMEOUT_SECONDS",
+    )
+    vision_allowed_image_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["res.cloudinary.com"],
+        alias="VISION_ALLOWED_IMAGE_HOSTS",
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -128,6 +143,15 @@ class Settings(BaseSettings):
         if isinstance(value, list):
             return [str(origin).strip() for origin in value if str(origin).strip()]
         raise ValueError("CORS_ORIGINS must be a comma-separated string or list of origins.")
+
+    @field_validator("vision_allowed_image_hosts", mode="before")
+    @classmethod
+    def _parse_vision_hosts(cls, value: object) -> list[str]:
+        if isinstance(value, str):
+            return [h.strip().lower().rstrip(".") for h in value.split(",") if h.strip()]
+        if isinstance(value, list):
+            return [str(h).strip().lower().rstrip(".") for h in value if str(h).strip()]
+        return ["res.cloudinary.com"]
 
     @model_validator(mode="after")
     def _ensure_database_directory(self) -> "Settings":

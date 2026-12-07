@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "dataset_id": "fashion_trends",
+  "dataset_title": "Trend freshness and evidence policy",
+  "content_policy": "This dataset contains no asserted current or seasonal trends. Current-trend claims require an independently verified, dated source and market context.",
+  "source_metadata": [
+    {
+      "id": "project-trend-freshness-policy",
+      "title": "StyleSense trend freshness policy",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://fashion-trends/freshness-policy",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Policy document only; it is not a live trend feed.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Do not present stale information as a current fashion trend",
+      "source_id": "project-trend-freshness-policy",
+      "tags": ["trends", "freshness", "hallucination-prevention"],
+      "content": "Fashion trend claims are time- and market-dependent. The shared knowledge index is not a live trend feed. Do not say that a color, garment, brand, or aesthetic is currently trending unless a current, dated, geographically relevant source has been supplied or verified by an approved live source. Otherwise describe an idea as a timeless styling option or say that current trend status is unverified."
+    },
+    {
+      "title": "Connect trend suggestions to the user's own wardrobe",
+      "source_id": "project-trend-freshness-policy",
+      "tags": ["trends", "wardrobe", "personalization"],
+      "content": "When a user asks to try a trend, distinguish the requested look from a claim about what is popular. Suggest how to approximate the requested colors, shapes, or layering with items that are explicitly present in the authorized wardrobe context. Do not invent current prices, availability, brands, or products. Ask for a location or date range if trend context is essential."
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { ROUTES } from '../../utils/constants.js';
+import { isMockApiMode } from '../../services/api.js';
 import AestheticCard from './AestheticCard.jsx';
 import AestheticSelectionSummary from './AestheticSelectionSummary.jsx';
 import AestheticsGallerySkeleton from './AestheticsGallerySkeleton.jsx';
@@ -203,9 +204,8 @@ function AestheticsGallery() {
     [draftIds, persistedIds]
   );
 
-  const requiresQuestionnaire = Boolean(
-    persistedProfile && !persistedProfile.userType
-  );
+  const requiresQuestionnaire =
+    isMockApiMode() && Boolean(persistedProfile && !persistedProfile.userType);
 
   useEffect(() => {
     if (!isDirty) return undefined;

@@ -5,7 +5,7 @@ import {
   useState,
 } from 'react';
 import { AuthContext } from './authContextObject.js';
-import { setUnauthorizedHandler } from '../services/api.js';
+import { registerUnauthorizedHandler } from '../services/api.js';
 import {
   extractAuthError,
   getCurrentUserRequest,
@@ -13,6 +13,7 @@ import {
   loginRequest,
   logoutRequest,
   registerRequest,
+  updateProfileRequest,
 } from '../features/auth/authApi.js';
 
 export function AuthProvider({ children }) {
@@ -22,6 +23,14 @@ export function AuthProvider({ children }) {
   const [sessionNotice, setSessionNotice] = useState('');
   const [isMockSession, setIsMockSession] = useState(false);
 
+  useEffect(() => {
+    return registerUnauthorizedHandler(() => {
+      setUser(null);
+      setIsMockSession(false);
+      setSessionNotice('Your session has expired. Please sign in again.');
+    });
+  }, []);
+
   const restoreSession = useCallback(async () => {
     setIsInitializing(true);
     try {
@@ -29,7 +38,6 @@ export function AuthProvider({ children }) {
       setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock && result.user));
     } catch {
-      // Unauthenticated or backend unavailable on initial check
       setUser(null);
       setIsMockSession(false);
     } finally {
@@ -60,18 +68,6 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setUser(null);
-      setIsMockSession(false);
-      setSessionNotice('Your session has expired. Please sign in again.');
-    });
-
-    return () => {
-      setUnauthorizedHandler(null);
     };
   }, []);
 
@@ -123,6 +119,21 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const updateProfile = useCallback(async ({ fullName, email }) => {
+    setAuthError('');
+    try {
+      const result = await updateProfileRequest({ fullName, email });
+      if (result.user) {
+        setUser(result.user);
+      }
+      return result.user;
+    } catch (error) {
+      const message = extractAuthError(error, 'Unable to update your profile.');
+      setAuthError(message);
+      throw new Error(message, { cause: error });
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     setAuthError('');
     setSessionNotice('');
@@ -155,6 +166,7 @@ export function AuthProvider({ children }) {
       isMockSession,
       login,
       register,
+      updateProfile,
       logout,
       restoreSession,
       clearAuthError,
@@ -168,6 +180,7 @@ export function AuthProvider({ children }) {
       isMockSession,
       login,
       register,
+      updateProfile,
       logout,
       restoreSession,
       clearAuthError,

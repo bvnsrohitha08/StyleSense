@@ -18,17 +18,30 @@ the authenticated user's bounded context and authorized history to this
 service; the backend remains responsible for ownership checks and persisting
 validated results.
 
-The refreshed production backend also has its own `/api/v1/assistant` path:
-that implementation currently retrieves user-scoped context from its database
-and calls its configured Groq-compatible provider directly. It does not call
-this AI service. Keep those responsibilities explicit during system
-integration: the backend owns private user data and persistence; this service
-owns model generation and the shared fashion-guide index. The backend adapter
-still needs to forward authorized, bounded context to this service and map
-`reply`, `model`, and `sources` into its response. The backend request schema
-must also accept and forward an authorized image reference to enable vision
-through the production UI. Avoid generating the same assistant turn in both
-services.
+The FastAPI backend (`/api/v1/assistant/*` and `/api/v1/closet/{item_id}/analyze`)
+now delegates text generation, vision inference, and shared RAG retrieval to this
+service via `StandaloneAIServiceClient` (`X-AI-Service-Secret`). Responsibility
+boundaries remain strict: the backend owns authentication, SQLite user data,
+image authorization, and short-transaction persistence; this service owns Groq
+generation (`openai/gpt-oss-120b` text, `qwen/qwen3.8-27b` vision), FastEmbed
+embeddings (`BAAI/bge-small-en-v1.5`, 384d), and the shared FAISS index. Avoid
+calling Groq directly from the backend or browser.
+
+### Knowledge Corpus Status & Ingestion Workflow
+
+All seven files under `ai-service/data/knowledge/*.json` are populated with
+source-attributed, license-verified datasets (`19` documents across `7` files)
+and are validated before indexing:
+
+1. Validate schemas, provenance, and licensing:
+   `.\.venv\Scripts\python.exe -m scripts.validate_knowledge`
+2. Build or atomically replace the shared FAISS index in `RAG_INDEX_DIR`
+   (`data/vector_store/shared` by default):
+   `.\.venv\Scripts\python.exe -m scripts.build_knowledge_index --replace-existing`
+3. Run offline retrieval evaluation:
+   `.\.venv\Scripts\python.exe -m scripts.evaluate_retrieval`
+4. Do not commit generated `.faiss` files, index manifests, evaluation results,
+   or model caches (ignored via `.gitignore`).
 
 ## Local setup
 
@@ -105,7 +118,7 @@ to 5 MiB by default. Example request:
 }
 ```
 
-Response: `{ "description": "...", "model": "qwen/qwen3.8-27b" }`.
+Response is structured JSON: `{ "description": "...", "items": [{"category": "jacket", "visible_color": "navy", "pattern": "solid", "visible_details": "button front"}], "uncertainties": [], "model": "qwen/qwen3.8-27b" }`.
 The endpoint and assistant image path send the image to Groq for inference;
 they do not save it. Do not send `private://` references or a user's image
 unless the backend has authorized access and provided a URL or data URL that
@@ -122,8 +135,12 @@ services.
 
 The first embedding operation downloads the selected FastEmbed model to the
 local model cache. The checked-in `data/knowledge/` directory is the startup
-source; non-empty `.json`, `.md`, and `.txt` files are read as documents. Empty
-placeholder files are skipped. The service builds the initial index on the
+source; non-empty `.json`, `.md`, and `.txt` files are read as documents. The
+seven JSON manifests hold 19 original summaries and project-authored guidance.
+Each record carries source title, author, publisher, year/date, URL, reuse
+license, access date, limitations, and review status. External summaries are
+limited to CC BY 4.0 or U.S. federal public-domain material; no NC/ND source is
+included. Empty placeholder files are skipped. The service builds the initial index on the
 first RAG request when this directory contains documents. Add or replace
 documents through the protected ingestion endpoint:
 
@@ -163,6 +180,107 @@ search acts as cosine similarity. The default dimension of 384 is compatible
 with the backend's vector-index default; the services still keep separate
 indexes and metadata. Changing the embedding model or dimension requires a
 complete AI-service re-ingestion.
+
+### Validate, chunk, ingest, and evaluate the checked-in corpus
+
+From `ai-service/` in PowerShell, use the project virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_knowledge
+.\.venv\Scripts\python.exe -m scripts.build_knowledge_index
+.\.venv\Scripts\python.exe -m scripts.evaluate_retrieval
+```
+
+Validation enforces the seven-manifest schema, source references, required
+provenance fields, approved reuse-license classes, deduplication and ingestion
+size limits. The ingestion pipeline splits documents into overlapping chunks,
+embeds them with FastEmbed, and atomically replaces the shared local FAISS
+index. It prints document and chunk counts. It refuses to replace an existing
+index unless `--replace-existing` is supplied; inspect that the full checked-in
+corpus is the intended replacement before using that flag. The generated index
+is local and gitignored; it is not uploaded to GitHub.
+
+`data/evaluation/rag_queries.json` contains 24 human-authored questions with
+expected source URLs. The retrieval evaluator reports Recall@5 and MRR@5 and
+currently requires Recall@5 of at least 0.75. These measure source retrieval,
+not the truth or helpfulness of generated answers. Prompt and recommendation
+quality still require human review and live-provider evaluation.
+
+### Wardrobe-aware outfit recommendations
+
+`POST /recommendations/outfits` is an internal, stateless generation endpoint
+protected by `X-AI-Service-Secret`. The backend must send only authorized,
+user-owned wardrobe items and bounded preferences. The AI service returns
+candidate IDs, rationale, a heuristic model confidence score, caveats, model,
+and cited shared-knowledge sources. It rejects IDs outside the supplied list.
+The backend must revalidate ownership and persist the result; this endpoint
+does not access application tables or write recommendations.
+
+Example request:
+
+```json
+{
+  "message": "Suggest a comfortable outfit for dinner.",
+  "occasion": "dinner",
+  "wardrobe_items": [
+    {"item_id": 31, "name": "Blue shirt", "category": "top", "color": "blue", "fabric": "cotton", "tags": []},
+    {"item_id": 42, "name": "Black trousers", "category": "bottom", "color": "black", "fabric": "wool blend", "tags": []}
+  ],
+  "style_preferences": ["minimal"],
+  "comfort_constraints": ["easy movement"],
+  "max_outfits": 2
+}
+```
+
+### Local quality checks and limits
+
+Run offline tests with `python -m unittest discover -s tests -v`. They validate
+schemas, prompt assembly, context limits, image input validation, citation
+preservation, and backend-owned wardrobe-ID checks using deterministic
+provider fakes. They do not call Groq. Live GPT-OSS and Qwen behavior requires a
+valid local `GROQ_API_KEY`; never put the key in a chat, fixture, or Git. Vision
+quality needs a consented, representative image set with human-checked garment
+labels. No such image benchmark is checked in, so no image-identification
+accuracy or body-proportion score is claimed. The safe behavior is to describe
+visible clothing only, record uncertainty, and never infer a person's body
+measurements, health, age, ethnicity, or body category from an image.
+
+The service bounds chat history to 12,000 combined characters, externally
+supplied knowledge context to 8,000 characters, and user context to 30,000
+characters. These caps reduce runaway prompt size; they are not a latency
+service-level guarantee. Provider latency and token use must be measured with
+the deployed key, network, and model configuration.
+
+The chat service short-circuits to `model: "rules/guardrail"` without RAG or
+Groq calls for care questions lacking a specific label instruction, image-based
+body trait inference, unverified current-trend questions, vague comfort outfit
+requests without wardrobe preferences, and requests that name wardrobe item
+IDs explicitly. This prevents known failure modes and avoids token cost for
+those turns. Other text responses use GPT-OSS with a 500-token completion cap
+and low reasoning effort; image descriptions use Qwen.
+
+With `GROQ_API_KEY` configured in local `ai-service/.env`, run six synthetic
+assistant cases and one wardrobe-aware outfit case through the actual
+GPT-OSS/RAG paths, and optionally one or more images through Qwen's structured
+vision path:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image C:\path\to\consented-outfit.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --outfit-only
+```
+
+The local report records provider token usage when Groq returns it, provider
+and end-to-end latency, answer text, retrieved sources, and review criteria.
+Reports and the optional image are not committed. The runner leaves human
+review pending and does not turn a small prompt set into an accuracy score.
+Two small programmatically drawn flat-lay images and expected visible items are
+checked in for a basic vision sanity check. They do not replace a diverse,
+human-labeled photo benchmark. For these two synthetic images only, the runner
+reports alias-based clothing-category and color matches against the manifest;
+that small score is an integration sanity metric, not a model accuracy claim.
 
 The mock API's assistant contract is separate: it creates a conversation at
 `POST /api/conversations`, then accepts `{"content": "..."}` at
@@ -212,3 +330,12 @@ real backend should load owned records and validate returned IDs before writes.
 - `RAG_INDEX_DIR`, `RAG_DOCUMENTS_DIR`: service-relative or absolute paths.
 - `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`: character chunking settings.
 - `RAG_TOP_K`, `RAG_MIN_SCORE`: retrieval count and cosine-score threshold.
+
+The default IDs are pinned in `.env.example`: `openai/gpt-oss-120b` for text
+and `qwen/qwen3.8-27b` for image inputs. The Qwen route requests JSON object
+mode and validates the returned clothing observations against a strict
+Pydantic response schema. These model capabilities were checked against the
+[Groq GPT-OSS model page](https://console.groq.com/docs/model/openai/gpt-oss-120b),
+[Groq Qwen model page](https://console.groq.com/docs/model/qwen/qwen3.8-27b),
+and [Groq vision guide](https://console.groq.com/docs/vision) on 2026-12-07;
+provider model availability and limits can change.

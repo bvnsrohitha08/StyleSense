@@ -67,6 +67,13 @@ class RAGPipeline:
                     "title": title,
                     "source": source,
                     "text": chunk,
+                    "source_title": document.source_title,
+                    "publisher": document.publisher,
+                    "source_license": document.source_license,
+                    "license_url": document.license_url,
+                    "accessed_at": document.accessed_at,
+                    "provenance_type": document.provenance_type,
+                    "source_metadata": document.source_metadata,
                 })
         vectors = embed_passages([str(entry["text"]) for entry in entries])
         self.store.replace_all(entries, vectors, AI_EMBEDDING_MODEL)

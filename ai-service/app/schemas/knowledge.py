@@ -1,5 +1,7 @@
 """Validated request/response contracts for shared knowledge ingestion."""
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -9,6 +11,13 @@ class KnowledgeDocumentInput(BaseModel):
     title: str = Field(min_length=1, max_length=250)
     source: str = Field(min_length=1, max_length=500)
     content: str = Field(min_length=1, max_length=100_000)
+    source_title: str | None = Field(default=None, max_length=300)
+    publisher: str | None = Field(default=None, max_length=200)
+    source_license: str | None = Field(default=None, max_length=100)
+    license_url: str | None = Field(default=None, max_length=500)
+    accessed_at: str | None = Field(default=None, max_length=20)
+    provenance_type: str = Field(default="external", max_length=40)
+    source_metadata: dict[str, Any] | None = None
 
     @field_validator("source")
     @classmethod

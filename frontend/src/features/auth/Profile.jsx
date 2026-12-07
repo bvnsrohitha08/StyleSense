@@ -1,18 +1,27 @@
 import { useMemo, useState } from 'react';
-import { LogOut, Mail, ShieldCheck, User } from 'lucide-react';
+import { LogOut, Mail, Save, ShieldCheck, User } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
+import Input from '../../components/common/Input.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
+import { isMockApiMode } from '../../services/api.js';
 import { ROUTES } from '../../utils/constants.js';
 import { getInitials } from '../../utils/helpers.js';
 
 function Profile() {
-  const { user, isMockSession, logout } = useAuth();
+  const { user, isMockSession, logout, updateProfile } = useAuth();
   const navigate = useNavigate();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [fullName, setFullName] = useState(user?.fullName || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
+
+  const mockTransport = isMockApiMode();
 
   const initials = useMemo(
     () => getInitials(user?.fullName, user?.email),
@@ -27,6 +36,22 @@ function Profile() {
       navigate(ROUTES.LOGIN, { replace: true });
     } finally {
       setIsSigningOut(false);
+    }
+  };
+
+  const handleProfileSave = async (event) => {
+    event.preventDefault();
+    if (isSaving || mockTransport) return;
+    setSaveError('');
+    setSaveMessage('');
+    setIsSaving(true);
+    try {
+      await updateProfile({ fullName, email });
+      setSaveMessage('Profile updated.');
+    } catch (err) {
+      setSaveError(err?.message || 'Unable to update profile.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -65,11 +90,11 @@ function Profile() {
                   {user?.fullName || 'StyleSense Member'}
                 </h2>
                 <Badge
-                  variant={import.meta.env.DEV && isMockSession ? 'warning' : 'success'}
+                  variant={import.meta.env.DEV && (isMockSession || mockTransport) ? 'warning' : 'success'}
                   size="sm"
                   icon={<ShieldCheck size={12} />}
                 >
-                  {import.meta.env.DEV && isMockSession ? 'Dev Mock Session' : 'Signed In'}
+                  {import.meta.env.DEV && (isMockSession || mockTransport) ? 'Mock API Session' : 'Signed In'}
                 </Badge>
               </div>
               <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)] break-words [overflow-wrap:anywhere]">
@@ -113,12 +138,32 @@ function Profile() {
           </div>
         </dl>
 
-        <ErrorMessage
-          variant="info"
-          title="Profile editing is currently unavailable"
-          message="Name updates, style profile settings, and preference controls will be enabled once the backend user profile endpoints are connected in a later phase."
-          className="p-3.5 sm:p-4"
-        />
+        {mockTransport || isMockSession ? (
+          <ErrorMessage
+            variant="info"
+            title="Mock mode profile is read-only"
+            message="Connect the frontend to the real FastAPI backend (/api/v1) to persist profile name and email updates."
+            className="p-3.5 sm:p-4"
+          />
+        ) : (
+          <form onSubmit={handleProfileSave} className="space-y-4 border-t border-[var(--color-border)] pt-5">
+            {saveError && (
+              <ErrorMessage variant="error" title="Update failed" message={saveError} dismissible onDismiss={() => setSaveError('')} />
+            )}
+            {saveMessage && (
+              <ErrorMessage variant="info" title="Saved" message={saveMessage} dismissible onDismiss={() => setSaveMessage('')} />
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+              <Input label="Email address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" leftIcon={<Save size={16} />} loading={isSaving}>
+                Save profile
+              </Button>
+            </div>
+          </form>
+        )}
       </Card>
     </div>
   );

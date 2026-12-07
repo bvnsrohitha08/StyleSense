@@ -8,10 +8,12 @@ from itertools import product
 import re
 from typing import Any
 
+from fastapi import status
 from sqlalchemy.orm import Session
 
 from app.ai.services.context_builder import build_ai_user_context
 from app.ai.services.recommendation_persistence import persist_ai_outfit_recommendation
+from app.utils.api_error import APIError
 from app.db.exceptions import RecordNotFoundError
 from app.modules.closet.models import ClothingItem
 from app.modules.closet.repository import list_clothing_items
@@ -29,6 +31,14 @@ from app.modules.recommendations.repository import (
     set_outfit_saved,
     update_outfit,
     upsert_outfit_feedback,
+)
+from app.services.ai_client_service import (
+    AIProviderError,
+    AIProviderInvocationError,
+    AIProviderNotConfiguredError,
+    AIProviderTimeoutError,
+    AIServiceClientProtocol,
+    get_ai_service_client,
 )
 from app.services.database_service import transaction_scope
 
@@ -494,46 +504,129 @@ def _generate_outfit_name(
     return base_label[:150]
 
 
-def generate_recommendations(
+@dataclass
+class RecommendationGenerationResult:
+    """Internal result bundle for AI or rule-based outfit recommendation runs."""
+
+    outfits: list[Outfit]
+    message: str
+    generation_mode: str = "rule_based"
+    model: str | None = None
+    sources: list[dict[str, Any]] | None = None
+    fallback_reason: str | None = None
+    metadata_by_outfit_id: dict[int, tuple[float, list[str]]] | None = None
+
+
+def _build_ai_recommendation_inputs(
+    wardrobe: list[ClothingItem],
+    context: dict[str, Any],
+    payload: RecommendationGenerateRequest,
+) -> dict[str, Any]:
+    style_dna = context.get("style_dna") or {}
+    prefs = context.get("preferences") or {}
+    aesthetics = context.get("selected_aesthetics") or []
+
+    style_preferences: list[str] = []
+    if style_dna.get("user_type"):
+        style_preferences.append(str(style_dna["user_type"]))
+    for aes in aesthetics:
+        if isinstance(aes, dict) and aes.get("name"):
+            style_preferences.append(str(aes["name"]))
+    if prefs.get("preferred_fit"):
+        style_preferences.append(f"fit: {prefs['preferred_fit']}")
+
+    preferred_colors = [str(c) for c in (context.get("preferred_colors") or []) if c]
+    preferred_fabrics = [str(f) for f in (prefs.get("preferred_fabrics") or []) if f]
+
+    comfort_constraints: list[str] = []
+    comfort_prefs = prefs.get("comfort_preferences") or {}
+    if isinstance(comfort_prefs, dict):
+        for key, val in comfort_prefs.items():
+            if val is True:
+                comfort_constraints.append(str(key).replace("_", " "))
+            elif isinstance(val, str) and val.strip():
+                comfort_constraints.append(val.strip()[:160])
+    elif isinstance(comfort_prefs, list):
+        comfort_constraints.extend(str(x).strip()[:160] for x in comfort_prefs if str(x).strip())
+
+    for bp in context.get("body_proportion_preferences") or []:
+        if isinstance(bp, dict) and bp.get("analysis_description"):
+            comfort_constraints.append(str(bp["analysis_description"])[:160])
+
+    wardrobe_payload = [
+        {
+            "item_id": item.id,
+            "name": item.name[:160],
+            "category": item.category[:80],
+            "color": item.color[:80] if item.color else None,
+            "fabric": item.fabric[:80] if item.fabric else None,
+            "tags": [str(tag)[:60] for tag in (item.tags or [])[:20] if str(tag).strip()],
+        }
+        for item in wardrobe[:100]
+    ]
+
+    verified_context: dict[str, Any] = {}
+    if payload.season:
+        verified_context["season"] = payload.season
+    if style_dna.get("style_description"):
+        verified_context["style_description"] = str(style_dna["style_description"])[:400]
+    brand_names = [
+        str(b.get("name"))
+        for b in (context.get("preferred_brands") or [])
+        if isinstance(b, dict) and b.get("name")
+    ]
+    if brand_names:
+        verified_context["preferred_brands"] = brand_names[:10]
+
+    message_parts = ["Recommend cohesive outfits strictly from the supplied wardrobe items"]
+    if payload.occasion:
+        message_parts.append(f"for occasion: {payload.occasion}")
+    if payload.season:
+        message_parts.append(f"for season: {payload.season}")
+    message_text = ", ".join(message_parts) + "."
+
+    return {
+        "message": message_text,
+        "occasion": payload.occasion,
+        "wardrobe_items": wardrobe_payload,
+        "style_preferences": style_preferences[:20],
+        "preferred_colors": preferred_colors[:20],
+        "preferred_fabrics": preferred_fabrics[:20],
+        "comfort_constraints": comfort_constraints[:20],
+        "verified_context": verified_context,
+        "max_outfits": min(max(payload.count, 1), 3),
+    }
+
+
+def _generate_rule_based_recommendations(
     db: Session,
     user_id: int,
     payload: RecommendationGenerateRequest,
-) -> tuple[list[Outfit], str]:
-    """Generate and persist rule-based personalized outfits from the user's wardrobe."""
-    wardrobe = list_clothing_items(db, user_id, include_inactive=False, limit=100, offset=0)
-    if not wardrobe:
-        return [], "Your wardrobe is empty. Add clothing items to generate outfit recommendations."
-
-    context = build_ai_user_context(
-        db,
-        user_id,
-        occasion=payload.occasion,
-        wardrobe_limit=100,
-        outfit_limit=20,
-        feedback_limit=20,
-        include_confirmed_body_preferences=True,
-        authorized_for_body_analysis=True,
-    )
-    feedback_weights = _build_feedback_trait_weights(context.get("recent_feedback") or [])
-
-    existing_outfits = list_outfits(db, user_id, limit=100, offset=0)
-    existing_signatures = {
-        tuple(sorted(oi.clothing_item_id for oi in outfit.outfit_items))
-        for outfit in existing_outfits
-        if outfit.outfit_items
-    }
-
+    *,
+    wardrobe: list[ClothingItem],
+    context: dict[str, Any],
+    existing_outfits: list[Outfit],
+    existing_signatures: set[tuple[int, ...]],
+    generation_mode: str = "rule_based",
+    fallback_reason: str | None = None,
+) -> RecommendationGenerationResult:
     raw_candidates = _build_candidate_combinations(
         wardrobe,
         occasion=payload.occasion,
         season=payload.season,
     )
     if not raw_candidates:
-        return [], (
-            "No compatible outfit combinations could be formed from your current wardrobe "
-            "(add complementary tops and bottoms, or a one-piece item)."
+        return RecommendationGenerationResult(
+            outfits=[],
+            message=(
+                "No compatible outfit combinations could be formed from your current wardrobe "
+                "(add complementary tops and bottoms, or a one-piece item)."
+            ),
+            generation_mode=generation_mode,
+            fallback_reason=fallback_reason,
         )
 
+    feedback_weights = _build_feedback_trait_weights(context.get("recent_feedback") or [])
     scored: list[_ScoredCandidate] = []
     seen_signatures: set[tuple[int, ...]] = set(existing_signatures)
     for combo in raw_candidates:
@@ -552,7 +645,12 @@ def generate_recommendations(
             scored.append(candidate)
 
     if not scored:
-        return [], "No new non-duplicate compatible outfits found for the requested criteria."
+        return RecommendationGenerationResult(
+            outfits=[],
+            message="No new non-duplicate compatible outfits found for the requested criteria.",
+            generation_mode=generation_mode,
+            fallback_reason=fallback_reason,
+        )
 
     scored.sort(key=lambda c: (-c.score, -len(c.items), [i.id for i in c.items]))
     selected = scored[: payload.count]
@@ -583,7 +681,173 @@ def generate_recommendations(
         )
         created.append(outfit)
 
-    return created, f"Generated {len(created)} rule-based outfit recommendation(s)."
+    if generation_mode == "rule_based_fallback":
+        msg = (
+            f"AI recommendation service could not be used ({fallback_reason}); "
+            f"generated {len(created)} rule-based fallback outfit recommendation(s)."
+        )
+    else:
+        msg = f"Generated {len(created)} rule-based outfit recommendation(s)."
+
+    return RecommendationGenerationResult(
+        outfits=created,
+        message=msg,
+        generation_mode=generation_mode,
+        fallback_reason=fallback_reason,
+    )
+
+
+def generate_recommendations(
+    db: Session,
+    user_id: int,
+    payload: RecommendationGenerateRequest,
+    *,
+    ai_client: AIServiceClientProtocol | None = None,
+) -> RecommendationGenerationResult:
+    """Generate and persist AI or rule-based personalized outfits from the user's wardrobe."""
+    wardrobe = list_clothing_items(db, user_id, include_inactive=False, limit=100, offset=0)
+    if not wardrobe:
+        return RecommendationGenerationResult(
+            outfits=[],
+            message="Your wardrobe is empty. Add clothing items to generate outfit recommendations.",
+            generation_mode="none",
+        )
+
+    context = build_ai_user_context(
+        db,
+        user_id,
+        occasion=payload.occasion,
+        wardrobe_limit=100,
+        outfit_limit=20,
+        feedback_limit=20,
+        include_confirmed_body_preferences=True,
+        authorized_for_body_analysis=True,
+    )
+    existing_outfits = list_outfits(db, user_id, limit=100, offset=0)
+    existing_signatures = {
+        tuple(sorted(oi.clothing_item_id for oi in outfit.outfit_items))
+        for outfit in existing_outfits
+        if outfit.outfit_items
+    }
+
+    client = ai_client or get_ai_service_client()
+    if not payload.prefer_ai or not client.is_configured():
+        return _generate_rule_based_recommendations(
+            db,
+            user_id,
+            payload,
+            wardrobe=wardrobe,
+            context=context,
+            existing_outfits=existing_outfits,
+            existing_signatures=existing_signatures,
+            generation_mode="rule_based",
+        )
+
+    wardrobe_by_id = {item.id: item for item in wardrobe}
+    ai_inputs = _build_ai_recommendation_inputs(wardrobe, context, payload)
+
+    # Release open read transaction before external AI network call.
+    db.rollback()
+
+    fallback_reason: str | None = None
+    try:
+        ai_result = client.recommend_outfits(**ai_inputs)
+
+        # Validate every suggested item_id strictly against the authenticated user's active wardrobe.
+        validated_suggestions = []
+        for suggestion in ai_result.outfits:
+            if not suggestion.item_ids or len(set(suggestion.item_ids)) != len(suggestion.item_ids):
+                raise AIProviderInvocationError("AI returned duplicate or empty clothing item IDs.")
+            unknown_ids = [iid for iid in suggestion.item_ids if iid not in wardrobe_by_id]
+            if unknown_ids:
+                raise AIProviderInvocationError(
+                    "AI returned unauthorized, deleted, or unknown clothing item IDs."
+                )
+            validated_suggestions.append(suggestion)
+
+    except AIProviderNotConfiguredError as exc:
+        fallback_reason = str(exc)
+        if not payload.allow_fallback:
+            raise APIError(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI outfit recommendation service is not configured.",
+                error_code="ai_service_not_configured",
+            ) from exc
+    except AIProviderTimeoutError as exc:
+        fallback_reason = "AI request timed out"
+        if not payload.allow_fallback:
+            raise APIError(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="AI outfit recommendation request timed out.",
+                error_code="ai_service_timeout",
+            ) from exc
+    except AIProviderError as exc:
+        fallback_reason = str(exc)
+        if not payload.allow_fallback:
+            raise APIError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI outfit recommendation service failed or returned invalid outfit items.",
+                error_code="ai_service_unavailable",
+            ) from exc
+    else:
+        created: list[Outfit] = []
+        metadata_by_id: dict[int, tuple[float, list[str]]] = {}
+        seen_sigs = set(existing_signatures)
+        for idx, suggestion in enumerate(validated_suggestions, start=1):
+            sig = tuple(sorted(suggestion.item_ids))
+            if sig in seen_sigs:
+                continue
+            seen_sigs.add(sig)
+            selected_items = [wardrobe_by_id[iid] for iid in suggestion.item_ids]
+            name = _generate_outfit_name(
+                selected_items,
+                occasion=payload.occasion,
+                season=payload.season,
+                index=len(existing_outfits) + idx,
+            )
+            explanation = suggestion.rationale
+            if suggestion.caveats:
+                explanation = f"{explanation} Notes: {'; '.join(suggestion.caveats)}"
+            if payload.season:
+                explanation = f"Season: {payload.season}. {explanation}"
+
+            outfit = persist_ai_outfit_recommendation(
+                db,
+                user_id,
+                name=name,
+                occasion=payload.occasion,
+                clothing_item_ids=list(suggestion.item_ids),
+                styling_explanation=explanation[:4000],
+                is_saved=False,
+                auto_commit=True,
+            )
+            created.append(outfit)
+            metadata_by_id[outfit.id] = (suggestion.compatibility_score, list(suggestion.caveats))
+
+        return RecommendationGenerationResult(
+            outfits=created,
+            message=(
+                f"Generated {len(created)} AI-curated outfit recommendation(s)."
+                if created
+                else "AI suggestions matched existing saved or recent outfits; no duplicate outfits created."
+            ),
+            generation_mode="ai",
+            model=ai_result.model,
+            sources=ai_result.sources,
+            metadata_by_outfit_id=metadata_by_id,
+        )
+
+    return _generate_rule_based_recommendations(
+        db,
+        user_id,
+        payload,
+        wardrobe=wardrobe,
+        context=context,
+        existing_outfits=existing_outfits,
+        existing_signatures=existing_signatures,
+        generation_mode="rule_based_fallback",
+        fallback_reason=fallback_reason,
+    )
 
 
 def list_user_recommendations(

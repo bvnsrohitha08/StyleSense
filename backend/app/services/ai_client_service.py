@@ -1,128 +1,510 @@
-"""Configurable external LLM client interface and OpenAI-compatible HTTP adapter."""
+"""Internal HTTP client for the standalone StyleSense AI service."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import json
 from typing import Any, Protocol
 
 import httpx
 
 from app.config import settings
 
+MAX_AI_MESSAGE_CHARS = 4000
+MAX_AI_HISTORY_TURNS = 20
+MAX_AI_USER_CONTEXT_CHARS = 30000
+MAX_AI_KNOWLEDGE_ITEMS = 8
+MAX_AI_KNOWLEDGE_ITEM_CHARS = 4000
+MAX_AI_RECOMMENDATION_PAYLOAD_CHARS = 29000
+MAX_AI_VERIFIED_CONTEXT_CHARS = 7500
+
 
 class AIProviderError(Exception):
-    """Base error for AI provider configuration or invocation failures."""
+    """Base error for AI service configuration or invocation failures."""
 
 
 class AIProviderNotConfiguredError(AIProviderError):
-    """Raised when an external AI provider API key or endpoint is not configured."""
+    """Raised when AI_SERVICE_URL or AI_SERVICE_SECRET is not configured."""
+
+
+class AIProviderTimeoutError(AIProviderError):
+    """Raised when an internal AI service request times out."""
 
 
 class AIProviderInvocationError(AIProviderError):
-    """Raised when an external AI provider request fails, times out, or returns invalid output."""
+    """Raised when an internal AI service request fails or returns invalid output."""
 
 
 @dataclass(frozen=True, slots=True)
-class LLMGenerationResult:
-    """Normalized text generation response from an AI provider."""
+class KnowledgeSourceItem:
+    """Validated source attribution entry returned by the RAG AI service."""
 
-    content: str
-    provider: str
+    title: str
+    source: str
+    chunk_index: int
+    score: float
+    source_title: str | None = None
+    publisher: str | None = None
+    source_license: str | None = None
+    license_url: str | None = None
+    accessed_at: str | None = None
+    provenance_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AIServiceChatResult:
+    """Validated chat response returned by POST /assistant/chat."""
+
+    reply: str
     model: str
+    sources: list[KnowledgeSourceItem] = field(default_factory=list)
 
 
-class FashionLLMClientProtocol(Protocol):
-    """Provider-agnostic interface for chat completion generation."""
+@dataclass(frozen=True, slots=True)
+class VisionClothingItemResult:
+    """Validated visible clothing item returned by POST /vision/analyze."""
+
+    category: str
+    visible_color: str = ""
+    pattern: str = ""
+    visible_details: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class VisionAnalysisResult:
+    """Validated vision response returned by POST /vision/analyze."""
+
+    description: str
+    model: str
+    items: list[VisionClothingItemResult] = field(default_factory=list)
+    uncertainties: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class OutfitSuggestionItem:
+    """Validated single outfit suggestion from POST /recommendations/outfits."""
+
+    item_ids: list[int]
+    rationale: str
+    compatibility_score: float
+    caveats: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AIOutfitRecommendationsResult:
+    """Validated outfit recommendation envelope from POST /recommendations/outfits."""
+
+    outfits: list[OutfitSuggestionItem]
+    model: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+
+class AIServiceClientProtocol(Protocol):
+    """Contract for communicating with the standalone StyleSense AI service."""
 
     def is_configured(self) -> bool: ...
 
-    def generate_chat_completion(
+    def chat(
         self,
-        messages: list[dict[str, str]],
         *,
-        temperature: float = 0.4,
-        max_tokens: int = 500,
-    ) -> LLMGenerationResult: ...
+        message: str,
+        history: list[dict[str, str]],
+        user_context: dict[str, Any],
+        knowledge_context: list[str],
+        image_url: str | None = None,
+    ) -> AIServiceChatResult: ...
+
+    def analyze_vision(
+        self,
+        *,
+        prompt: str,
+        image_url: str,
+    ) -> VisionAnalysisResult: ...
+
+    def recommend_outfits(
+        self,
+        *,
+        message: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        verified_context: dict[str, Any],
+        max_outfits: int = 3,
+    ) -> AIOutfitRecommendationsResult: ...
 
 
-class OpenAICompatibleLLMClient:
-    """HTTP client for OpenAI-compatible chat completions (e.g., Groq, OpenAI)."""
+def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
+    """Ensure serialized user_context fits inside the AI service's 30,000-char limit."""
+    encoded = json.dumps(raw_context, ensure_ascii=False, default=str)
+    if len(encoded) <= MAX_AI_USER_CONTEXT_CHARS:
+        return json.loads(encoded)
+
+    trimmed = dict(raw_context)
+    for shrink_key in (
+        "matched_wardrobe_items",
+        "relevant_existing_outfits",
+        "body_proportion_preferences",
+    ):
+        if shrink_key in trimmed and isinstance(trimmed[shrink_key], list):
+            items = list(trimmed[shrink_key])
+            while (
+                items
+                and len(json.dumps(trimmed, ensure_ascii=False, default=str))
+                > MAX_AI_USER_CONTEXT_CHARS
+            ):
+                items.pop()
+                trimmed[shrink_key] = items
+    encoded_trimmed = json.dumps(trimmed, ensure_ascii=False, default=str)
+    if len(encoded_trimmed) <= MAX_AI_USER_CONTEXT_CHARS:
+        return json.loads(encoded_trimmed)
+
+    minimal = {
+        "style_dna": raw_context.get("style_dna"),
+        "preferred_colors": list(raw_context.get("preferred_colors") or [])[:10],
+        "preferences": raw_context.get("preferences"),
+    }
+    return json.loads(json.dumps(minimal, ensure_ascii=False, default=str))
+
+
+def _bound_knowledge_context(snippets: list[str]) -> list[str]:
+    bounded: list[str] = []
+    for raw in snippets:
+        clean = raw.strip()
+        if not clean:
+            continue
+        bounded.append(clean[:MAX_AI_KNOWLEDGE_ITEM_CHARS])
+        if len(bounded) >= MAX_AI_KNOWLEDGE_ITEMS:
+            break
+    return bounded
+
+
+def _optional_str(value: object, *, max_len: int) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    clean = value.strip()
+    return clean[:max_len] if clean else None
+
+
+def _parse_sources(raw_sources: object) -> list[KnowledgeSourceItem]:
+    if raw_sources is None:
+        return []
+    if not isinstance(raw_sources, list):
+        raise AIProviderInvocationError("AI service returned malformed sources metadata.")
+
+    parsed: list[KnowledgeSourceItem] = []
+    for item in raw_sources:
+        if not isinstance(item, dict):
+            raise AIProviderInvocationError("AI service returned a malformed source entry.")
+        title = item.get("title")
+        source = item.get("source")
+        chunk_index = item.get("chunk_index")
+        score = item.get("score")
+        if (
+            not isinstance(title, str)
+            or not isinstance(source, str)
+            or isinstance(chunk_index, bool)
+            or not isinstance(chunk_index, int)
+            or isinstance(score, bool)
+            or not isinstance(score, (int, float))
+        ):
+            raise AIProviderInvocationError("AI service returned incomplete source fields.")
+        parsed.append(
+            KnowledgeSourceItem(
+                title=title,
+                source=source,
+                chunk_index=chunk_index,
+                score=float(score),
+                source_title=_optional_str(item.get("source_title"), max_len=300),
+                publisher=_optional_str(item.get("publisher"), max_len=200),
+                source_license=_optional_str(item.get("source_license"), max_len=100),
+                license_url=_optional_str(item.get("license_url"), max_len=500),
+                accessed_at=_optional_str(item.get("accessed_at"), max_len=40),
+                provenance_type=_optional_str(item.get("provenance_type"), max_len=60),
+            )
+        )
+    return parsed
+
+
+def _parse_vision_items(raw_items: object) -> list[VisionClothingItemResult]:
+    if raw_items is None:
+        return []
+    if not isinstance(raw_items, list):
+        raise AIProviderInvocationError("AI vision service returned malformed items metadata.")
+
+    parsed: list[VisionClothingItemResult] = []
+    for entry in raw_items[:20]:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI vision service returned a non-object clothing item.")
+        category = entry.get("category")
+        if not isinstance(category, str) or not category.strip():
+            raise AIProviderInvocationError("AI vision clothing item is missing category.")
+        visible_color = entry.get("visible_color", "")
+        pattern = entry.get("pattern", "")
+        visible_details = entry.get("visible_details", "")
+        if not all(isinstance(v, str) for v in (visible_color, pattern, visible_details)):
+            raise AIProviderInvocationError("AI vision clothing item contains non-string attributes.")
+        parsed.append(
+            VisionClothingItemResult(
+                category=category.strip()[:80],
+                visible_color=visible_color.strip()[:100],
+                pattern=pattern.strip()[:100],
+                visible_details=visible_details.strip()[:300],
+            )
+        )
+    return parsed
+
+
+def _parse_uncertainties(raw_uncertainties: object) -> list[str]:
+    if raw_uncertainties is None:
+        return []
+    if not isinstance(raw_uncertainties, list):
+        raise AIProviderInvocationError("AI vision service returned malformed uncertainties.")
+    cleaned: list[str] = []
+    for entry in raw_uncertainties[:10]:
+        if not isinstance(entry, str):
+            raise AIProviderInvocationError("AI vision service uncertainty entries must be strings.")
+        text = entry.strip()
+        if text:
+            cleaned.append(text[:300])
+    return cleaned
+
+
+def _parse_outfit_suggestions(
+    raw_outfits: object,
+    *,
+    max_outfits: int,
+) -> list[OutfitSuggestionItem]:
+    if not isinstance(raw_outfits, list):
+        raise AIProviderInvocationError("AI recommendation service returned invalid outfits payload.")
+    if len(raw_outfits) > max_outfits:
+        raise AIProviderInvocationError("AI recommendation service returned more outfits than requested.")
+
+    parsed: list[OutfitSuggestionItem] = []
+    for entry in raw_outfits:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI outfit suggestion must be a JSON object.")
+        raw_ids = entry.get("item_ids")
+        rationale = entry.get("rationale")
+        score = entry.get("compatibility_score")
+        raw_caveats = entry.get("caveats", [])
+
+        if (
+            not isinstance(raw_ids, list)
+            or not (1 <= len(raw_ids) <= 8)
+            or any(isinstance(i, bool) or not isinstance(i, int) or i < 1 for i in raw_ids)
+            or len(set(raw_ids)) != len(raw_ids)
+        ):
+            raise AIProviderInvocationError("AI outfit suggestion returned invalid item_ids.")
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise AIProviderInvocationError("AI outfit suggestion is missing a rationale.")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not (0.0 <= float(score) <= 1.0):
+            raise AIProviderInvocationError("AI outfit suggestion returned an out-of-range score.")
+        if not isinstance(raw_caveats, list) or len(raw_caveats) > 5 or any(not isinstance(c, str) for c in raw_caveats):
+            raise AIProviderInvocationError("AI outfit suggestion returned invalid caveats.")
+
+        caveats = [c.strip()[:300] for c in raw_caveats if c.strip()]
+        parsed.append(
+            OutfitSuggestionItem(
+                item_ids=list(raw_ids),
+                rationale=rationale.strip()[:700],
+                compatibility_score=float(score),
+                caveats=caveats,
+            )
+        )
+    return parsed
+
+
+def _build_http_client(timeout_seconds: float) -> httpx.Client:
+    return httpx.Client(timeout=timeout_seconds)
+
+
+class StandaloneAIServiceClient:
+    """HTTP adapter from FastAPI backend to standalone AI service (:8002)."""
 
     def __init__(
         self,
         *,
-        provider: str | None = None,
-        api_key: str | None = None,
-        model: str | None = None,
         base_url: str | None = None,
+        service_secret: str | None = None,
         timeout_seconds: float | None = None,
+        http_client: httpx.Client | None = None,
     ) -> None:
-        self.provider = (provider if provider is not None else settings.ai_provider).strip() or "openai_compatible"
-        self.api_key = (api_key if api_key is not None else settings.ai_api_key).strip()
-        self.model = (model if model is not None else settings.ai_model).strip()
-        self.base_url = (base_url if base_url is not None else settings.ai_base_url).strip().rstrip("/")
+        self.base_url = (base_url if base_url is not None else settings.ai_service_url).strip().rstrip("/")
+        self.service_secret = (
+            service_secret if service_secret is not None else settings.ai_service_secret
+        ).strip()
         self.timeout_seconds = (
-            timeout_seconds if timeout_seconds is not None else settings.ai_timeout_seconds
+            timeout_seconds if timeout_seconds is not None else settings.ai_service_timeout_seconds
         )
+        self._http_client = http_client
 
     def is_configured(self) -> bool:
-        """Return True when API credentials, base URL, and model name are configured."""
-        return bool(self.api_key and self.base_url and self.model)
+        """Return True when both internal AI URL and shared secret are set."""
+        return bool(self.base_url and self.service_secret)
 
-    def generate_chat_completion(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        temperature: float = 0.4,
-        max_tokens: int = 500,
-    ) -> LLMGenerationResult:
-        """Send chat messages to the configured LLM endpoint and return assistant text."""
+    def _post_json(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.is_configured():
             raise AIProviderNotConfiguredError(
-                "AI provider is not configured. Set AI_API_KEY in backend/.env."
+                "Standalone AI service is not configured (set AI_SERVICE_URL and AI_SERVICE_SECRET)."
             )
 
-        endpoint = f"{self.base_url}/chat/completions"
+        endpoint = f"{self.base_url}{path}"
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "X-AI-Service-Secret": self.service_secret,
             "Content-Type": "application/json",
-        }
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
         }
 
         try:
-            with httpx.Client(timeout=self.timeout_seconds) as client:
-                response = client.post(endpoint, headers=headers, json=payload)
-                response.raise_for_status()
-                body = response.json()
+            if self._http_client is not None:
+                response = self._http_client.post(endpoint, headers=headers, json=payload)
+            else:
+                with _build_http_client(self.timeout_seconds) as client:
+                    response = client.post(endpoint, headers=headers, json=payload)
+            response.raise_for_status()
+            body = response.json()
         except httpx.TimeoutException as exc:
-            raise AIProviderInvocationError("AI provider request timed out.") from exc
+            raise AIProviderTimeoutError("AI service request timed out.") from exc
+        except httpx.ConnectError as exc:
+            raise AIProviderInvocationError("Unable to reach standalone AI service.") from exc
         except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            if status_code in (401, 403):
+                raise AIProviderInvocationError("AI service rejected internal credentials.") from exc
+            if status_code == 422:
+                raise AIProviderInvocationError("AI service rejected request validation.") from exc
+            if status_code == 503:
+                raise AIProviderNotConfiguredError("AI service provider credentials are not configured.") from exc
             raise AIProviderInvocationError(
-                f"AI provider returned HTTP {exc.response.status_code}."
+                f"AI service returned unexpected HTTP {status_code}."
             ) from exc
         except (httpx.RequestError, ValueError) as exc:
-            raise AIProviderInvocationError("Failed to communicate with AI provider.") from exc
+            raise AIProviderInvocationError("Invalid or unreachable response from AI service.") from exc
 
-        choices = body.get("choices")
-        if not isinstance(choices, list) or not choices:
-            raise AIProviderInvocationError("AI provider returned an empty choices payload.")
-        message = choices[0].get("message") if isinstance(choices[0], dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, str) or not content.strip():
-            raise AIProviderInvocationError("AI provider returned empty assistant content.")
+        if not isinstance(body, dict):
+            raise AIProviderInvocationError("AI service returned a non-object JSON payload.")
+        return body
 
-        return LLMGenerationResult(
-            content=content.strip(),
-            provider=self.provider,
-            model=self.model,
+    def chat(
+        self,
+        *,
+        message: str,
+        history: list[dict[str, str]],
+        user_context: dict[str, Any],
+        knowledge_context: list[str],
+        image_url: str | None = None,
+    ) -> AIServiceChatResult:
+        """Invoke POST /assistant/chat on the standalone AI service."""
+        clean_history = [
+            {"role": str(turn["role"]), "content": str(turn["content"])[:MAX_AI_MESSAGE_CHARS]}
+            for turn in history[-MAX_AI_HISTORY_TURNS:]
+            if turn.get("role") in {"user", "assistant"} and str(turn.get("content") or "").strip()
+        ]
+        payload: dict[str, Any] = {
+            "message": message.strip()[:MAX_AI_MESSAGE_CHARS],
+            "history": clean_history,
+            "user_context": _bound_user_context(user_context),
+            "knowledge_context": _bound_knowledge_context(knowledge_context),
+        }
+        if image_url is not None:
+            payload["image_url"] = image_url
+
+        body = self._post_json("/assistant/chat", payload)
+        reply = body.get("reply")
+        model = body.get("model")
+        if not isinstance(reply, str) or not reply.strip():
+            raise AIProviderInvocationError("AI service returned an empty or invalid reply.")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI service returned a missing model identifier.")
+        sources = _parse_sources(body.get("sources"))
+        return AIServiceChatResult(reply=reply.strip(), model=model.strip(), sources=sources)
+
+    def analyze_vision(
+        self,
+        *,
+        prompt: str,
+        image_url: str,
+    ) -> VisionAnalysisResult:
+        """Invoke POST /vision/analyze on the standalone AI service."""
+        payload = {
+            "prompt": prompt.strip()[:2000],
+            "image_url": image_url,
+        }
+        body = self._post_json("/vision/analyze", payload)
+        description = body.get("description")
+        model = body.get("model")
+        if not isinstance(description, str) or not description.strip():
+            raise AIProviderInvocationError("AI vision service returned an empty description.")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI vision service returned a missing model identifier.")
+        items = _parse_vision_items(body.get("items"))
+        uncertainties = _parse_uncertainties(body.get("uncertainties"))
+        return VisionAnalysisResult(
+            description=description.strip()[:2000],
+            model=model.strip(),
+            items=items,
+            uncertainties=uncertainties,
+        )
+
+    def recommend_outfits(
+        self,
+        *,
+        message: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        verified_context: dict[str, Any],
+        max_outfits: int = 3,
+    ) -> AIOutfitRecommendationsResult:
+        """Invoke POST /recommendations/outfits on the standalone AI service."""
+        bounded_count = min(max(int(max_outfits), 1), 3)
+        bounded_wardrobe = list(wardrobe_items[:100])
+        clean_verified = dict(verified_context)
+        if len(str(clean_verified)) > MAX_AI_VERIFIED_CONTEXT_CHARS:
+            clean_verified = {"season": clean_verified.get("season")}
+
+        payload: dict[str, Any] = {
+            "message": message.strip()[:MAX_AI_MESSAGE_CHARS] or "Recommend outfits from my wardrobe.",
+            "occasion": occasion.strip()[:100] if occasion and occasion.strip() else None,
+            "wardrobe_items": bounded_wardrobe,
+            "style_preferences": [s.strip()[:100] for s in style_preferences if s and s.strip()][:20],
+            "preferred_colors": [c.strip()[:60] for c in preferred_colors if c and c.strip()][:20],
+            "preferred_fabrics": [f.strip()[:60] for f in preferred_fabrics if f and f.strip()][:20],
+            "comfort_constraints": [c.strip()[:160] for c in comfort_constraints if c and c.strip()][:20],
+            "verified_context": clean_verified,
+            "max_outfits": bounded_count,
+        }
+
+        while (
+            len(payload["wardrobe_items"]) > 1
+            and len(str(payload)) > MAX_AI_RECOMMENDATION_PAYLOAD_CHARS
+        ):
+            payload["wardrobe_items"].pop()
+
+        body = self._post_json("/recommendations/outfits", payload)
+        model = body.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI recommendation service returned a missing model.")
+        outfits = _parse_outfit_suggestions(body.get("outfits"), max_outfits=bounded_count)
+        raw_sources = body.get("sources")
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list) or any(not isinstance(s, dict) for s in raw_sources):
+            raise AIProviderInvocationError("AI recommendation service returned malformed sources.")
+        return AIOutfitRecommendationsResult(
+            outfits=outfits,
+            model=model.strip(),
+            sources=list(raw_sources),
         )
 
 
-def get_llm_client() -> OpenAICompatibleLLMClient:
-    """Build the default configured LLM client from runtime settings."""
-    return OpenAICompatibleLLMClient()
+def get_ai_service_client() -> StandaloneAIServiceClient:
+    """Build the default standalone AI service HTTP client from runtime settings."""
+    return StandaloneAIServiceClient()

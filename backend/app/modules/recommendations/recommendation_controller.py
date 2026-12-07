@@ -44,7 +44,12 @@ def _serialize_feedback(
     )
 
 
-def _serialize_recommendation(outfit: Outfit) -> RecommendationResponse:
+def _serialize_recommendation(
+    outfit: Outfit,
+    *,
+    compatibility_score: float | None = None,
+    caveats: list[str] | None = None,
+) -> RecommendationResponse:
     items = [
         ClothingItemResponse.model_validate(oi.clothing_item)
         for oi in outfit.outfit_items
@@ -70,6 +75,8 @@ def _serialize_recommendation(outfit: Outfit) -> RecommendationResponse:
         season=season,
         description=description,
         explanation=explanation,
+        compatibility_score=compatibility_score,
+        caveats=list(caveats or []),
         is_saved=outfit.is_saved,
         items=items,
         feedback=(
@@ -87,13 +94,26 @@ def generate_recommendations_controller(
     user_id: int,
     payload: RecommendationGenerateRequest,
 ) -> RecommendationGenerationResponse:
-    outfits, message = generate_recommendations(db, user_id, payload)
-    serialized = [_serialize_recommendation(outfit) for outfit in outfits]
+    result = generate_recommendations(db, user_id, payload)
+    meta_map = result.metadata_by_outfit_id or {}
+    serialized = []
+    for outfit in result.outfits:
+        score, caveats = meta_map.get(outfit.id, (None, []))
+        serialized.append(
+            _serialize_recommendation(
+                outfit,
+                compatibility_score=score,
+                caveats=caveats,
+            )
+        )
     return RecommendationGenerationResponse(
         items=serialized,
         count=len(serialized),
-        generation_mode="rule_based",
-        message=message,
+        generation_mode=result.generation_mode,
+        model=result.model,
+        sources=list(result.sources or []),
+        fallback_reason=result.fallback_reason,
+        message=result.message,
     )
 
 

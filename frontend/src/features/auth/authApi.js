@@ -1,22 +1,35 @@
-import apiClient from '../../services/api.js';
+import apiClient, {
+  clearStoredAccessToken,
+  getStoredAccessToken,
+  isMockApiMode,
+  setStoredAccessToken,
+} from '../../services/api.js';
 
 /**
  * Environment-aligned authentication endpoints.
- * Defaults match the standalone FastAPI mock API (/api/auth/*) and remain
- * configurable for upcoming real backend /api/v1 alignment.
+ * Production backend uses /auth/me (Bearer JWT); Mock API uses /auth/profile (HttpOnly cookies).
  */
-export const AUTH_ENDPOINTS = {
-  REGISTER: '/auth/register',
-  LOGIN: '/auth/login',
-  LOGOUT: '/auth/logout',
-  PROFILE: import.meta.env.VITE_AUTH_PROFILE_PATH || '/auth/profile',
-  FORGOT_PASSWORD: '/auth/forgot-password',
-  RESET_PASSWORD: '/auth/reset-password',
-};
+export const AUTH_ENDPOINTS = isMockApiMode()
+  ? {
+      REGISTER: '/auth/register',
+      LOGIN: '/auth/login',
+      LOGOUT: '/auth/logout',
+      PROFILE: import.meta.env.VITE_AUTH_PROFILE_PATH || '/auth/profile',
+      FORGOT_PASSWORD: '/auth/forgot-password',
+      RESET_PASSWORD: '/auth/reset-password',
+    }
+  : {
+      REGISTER: '/auth/register',
+      LOGIN: '/auth/login',
+      LOGOUT: '/auth/logout',
+      PROFILE: import.meta.env.VITE_AUTH_PROFILE_PATH || '/auth/me',
+      FORGOT_PASSWORD: '/auth/forgot-password',
+      RESET_PASSWORD: '/auth/reset-password',
+    };
 
 /**
- * Explicit development-only client-side mock toggle.
- * Disabled by default so requests go through apiClient to the running API server.
+ * Explicit development-only client-side mock toggle (disabled by default).
+ * Never silently activates when real/mock backend requests fail.
  */
 export const isDevAuthMockEnabled = () =>
   import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_AUTH_MOCK === 'true';
@@ -55,10 +68,7 @@ function extractValidationDetail(detail) {
 
 export function extractAuthError(error, fallbackMessage) {
   if (!error) return fallbackMessage;
-
-  if (error.isMockError && error.message) {
-    return error.message;
-  }
+  if (error.isMockError && error.message) return error.message;
 
   const status = error.response?.status;
   const data = error.response?.data;
@@ -111,11 +121,24 @@ export async function loginRequest({ email, password }) {
     return { user: devMockUser, isMock: true };
   }
 
+  const normalizedEmail = email.trim().toLowerCase();
   const response = await apiClient.post(AUTH_ENDPOINTS.LOGIN, {
-    email: email.trim().toLowerCase(),
+    email: normalizedEmail,
     password,
   });
-  return { user: normalizeUser(response.data), isMock: false };
+
+  if (isMockApiMode()) {
+    return { user: normalizeUser(response.data), isMock: false };
+  }
+
+  const accessToken = response.data?.access_token;
+  if (!accessToken) {
+    throw new Error('Authentication server did not return an access token.');
+  }
+  setStoredAccessToken(accessToken);
+
+  const profileRes = await apiClient.get(AUTH_ENDPOINTS.PROFILE);
+  return { user: normalizeUser(profileRes.data), isMock: false };
 }
 
 export async function registerRequest({ fullName, email, password }) {
@@ -128,13 +151,27 @@ export async function registerRequest({ fullName, email, password }) {
     return { user: devMockUser, isMock: true };
   }
 
-  const response = await apiClient.post(AUTH_ENDPOINTS.REGISTER, {
-    fullName: fullName.trim(),
-    full_name: fullName.trim(),
-    email: email.trim().toLowerCase(),
+  const normalizedEmail = email.trim().toLowerCase();
+  const trimmedName = fullName.trim();
+
+  if (isMockApiMode()) {
+    const response = await apiClient.post(AUTH_ENDPOINTS.REGISTER, {
+      fullName: trimmedName,
+      full_name: trimmedName,
+      email: normalizedEmail,
+      password,
+    });
+    return { user: normalizeUser(response.data), isMock: false };
+  }
+
+  // Real FastAPI UserRegisterRequest expects { name, email, password } and returns 201
+  await apiClient.post(AUTH_ENDPOINTS.REGISTER, {
+    name: trimmedName,
+    email: normalizedEmail,
     password,
   });
-  return { user: normalizeUser(response.data), isMock: false };
+
+  return loginRequest({ email: normalizedEmail, password });
 }
 
 export async function logoutRequest() {
@@ -143,7 +180,13 @@ export async function logoutRequest() {
     return { isMock: true };
   }
 
-  await apiClient.post(AUTH_ENDPOINTS.LOGOUT);
+  try {
+    if (isMockApiMode() || getStoredAccessToken()) {
+      await apiClient.post(AUTH_ENDPOINTS.LOGOUT);
+    }
+  } finally {
+    clearStoredAccessToken();
+  }
   return { isMock: false };
 }
 
@@ -152,8 +195,23 @@ export async function getCurrentUserRequest() {
     return { user: devMockUser, isMock: true };
   }
 
+  if (!isMockApiMode() && !getStoredAccessToken()) {
+    return { user: null, isMock: false };
+  }
+
   const response = await apiClient.get(AUTH_ENDPOINTS.PROFILE);
   return { user: normalizeUser(response.data), isMock: false };
+}
+
+export async function updateProfileRequest({ fullName, email }) {
+  if (isMockApiMode() || isDevAuthMockEnabled()) {
+    throw new Error('Profile editing is only available against the real FastAPI backend.');
+  }
+  const payload = {};
+  if (fullName !== undefined) payload.name = fullName.trim();
+  if (email !== undefined) payload.email = email.trim().toLowerCase();
+  const response = await apiClient.put(AUTH_ENDPOINTS.PROFILE, payload);
+  return { user: normalizeUser(response.data) };
 }
 
 export async function forgotPasswordRequest({ email }) {
@@ -163,6 +221,12 @@ export async function forgotPasswordRequest({ email }) {
         'If an account exists for that email address, password reset instructions have been sent.',
       isMock: true,
     };
+  }
+
+  if (!isMockApiMode()) {
+    throw new Error(
+      'Password reset email delivery is not configured on this backend. Contact your administrator.'
+    );
   }
 
   const response = await apiClient.post(AUTH_ENDPOINTS.FORGOT_PASSWORD, {
@@ -197,6 +261,10 @@ export async function resetPasswordRequest({ token, password }) {
         'Your password has been updated. You can now sign in with your new password.',
       isMock: true,
     };
+  }
+
+  if (!isMockApiMode()) {
+    throw new Error('Password reset completion is not configured on this backend.');
   }
 
   const response = await apiClient.post(AUTH_ENDPOINTS.RESET_PASSWORD, {
