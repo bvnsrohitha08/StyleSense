@@ -181,9 +181,12 @@ def upsert_product(
 
 
 VALID_SHOPPING_STATUSES = ("pending", "purchased")
+MAX_WISHLIST_NOTES_LENGTH = 2000
 
 
 def _normalize_shopping_status(status: str) -> str:
+    if not isinstance(status, str):
+        raise InvalidDataError("Shopping item status must be 'pending' or 'purchased'.")
     clean = status.strip().lower()
     if clean not in VALID_SHOPPING_STATUSES:
         raise InvalidDataError("Shopping item status must be 'pending' or 'purchased'.")
@@ -193,7 +196,13 @@ def _normalize_shopping_status(status: str) -> str:
 def _normalize_notes(notes: str | None) -> str | None:
     if notes is None:
         return None
+    if not isinstance(notes, str):
+        raise InvalidDataError("Wishlist notes must be a string.")
     clean = notes.strip()
+    if len(clean) > MAX_WISHLIST_NOTES_LENGTH:
+        raise InvalidDataError(
+            f"Wishlist notes must not exceed {MAX_WISHLIST_NOTES_LENGTH} characters."
+        )
     return clean or None
 
 
@@ -206,6 +215,9 @@ def add_to_wishlist(
     status: str = "pending",
 ) -> WishlistItem:
     """Add an active catalog product to a user's shopping/wishlist, rejecting duplicates."""
+    clean_notes = _normalize_notes(notes)
+    clean_status = _normalize_shopping_status(status)
+
     require_user_by_id(db, user_id)
     product = get_product(db, product_id, active_only=True)
     if product is None:
