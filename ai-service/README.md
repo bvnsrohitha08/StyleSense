@@ -131,6 +131,10 @@ included. Empty placeholder files are skipped. The service builds the initial in
 first RAG request when this directory contains documents. Add or replace
 documents through the protected ingestion endpoint:
 
+See [the source audit](docs/knowledge-source-audit.md) for source-by-source
+scope, accuracy, attribution, and license review. It records the limitations
+of the cited research and why the summaries are not universal styling rules.
+
 ```http
 POST /knowledge/ingest
 X-AI-Service-Secret: <server-side shared secret>
