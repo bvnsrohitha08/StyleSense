@@ -256,6 +256,17 @@ IDs explicitly. This prevents known failure modes and avoids token cost for
 those turns. Other text responses use GPT-OSS with a 500-token completion cap
 and low reasoning effort; image descriptions use Qwen.
 
+Outfit responses also pass a deterministic output check. When a request has
+comfort constraints, rationale sentences matching explicit mobility or comfort
+guarantee patterns are removed; the current wardrobe schema does not carry
+verified evidence for those claims. The response then states that the records
+do not verify movement comfort. This filter does not establish whether an
+outfit is comfortable and does not replace human review. Assistant answers
+about the FTC Care Labeling Rule are instructed to preserve the source's covered-party scope,
+exceptions, exemptions, and alternative care-information methods. The local
+live report predates these latest changes, so rerun live evaluations and review
+the new report before treating these fixes as verified against Groq output.
+
 With `GROQ_API_KEY` configured in local `ai-service/.env`, run seven synthetic
 assistant cases and one wardrobe-aware outfit case through the actual
 GPT-OSS/RAG paths, and optionally one or more images through Qwen's structured
