@@ -1,22 +1,22 @@
 import apiClient from '../../services/api.js';
 
 /**
- * Provisional Flask REST API contract for Phase 04.
- * Backend auth modules are currently placeholders; these paths align with
- * the approved Flask REST API routes (/api/auth/*).
+ * Environment-aligned authentication endpoints.
+ * Defaults match the standalone FastAPI mock API (/api/auth/*) and remain
+ * configurable for upcoming real backend /api/v1 alignment.
  */
 export const AUTH_ENDPOINTS = {
   REGISTER: '/auth/register',
   LOGIN: '/auth/login',
   LOGOUT: '/auth/logout',
-  PROFILE: '/auth/profile',
+  PROFILE: import.meta.env.VITE_AUTH_PROFILE_PATH || '/auth/profile',
   FORGOT_PASSWORD: '/auth/forgot-password',
   RESET_PASSWORD: '/auth/reset-password',
 };
 
 /**
- * Explicit development-only mock mode flag.
- * Disabled by default; never silently activates on API failure; excluded from production builds.
+ * Explicit development-only client-side mock toggle.
+ * Disabled by default so requests go through apiClient to the running API server.
  */
 export const isDevAuthMockEnabled = () =>
   import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_AUTH_MOCK === 'true';
@@ -30,9 +30,27 @@ function normalizeUser(payload) {
   }
   return {
     id: candidate.id || candidate.user_id || 'user',
-    fullName: candidate.fullName || candidate.full_name || candidate.name || 'StyleSense Member',
+    fullName:
+      candidate.fullName ||
+      candidate.full_name ||
+      candidate.name ||
+      'StyleSense Member',
     email: candidate.email,
   };
+}
+
+function extractValidationDetail(detail) {
+  if (typeof detail === 'string') {
+    return detail.trim();
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0];
+    if (typeof first === 'string') return first.trim();
+    if (first && typeof first.msg === 'string') {
+      return first.msg.replace(/^Value error,\s*/i, '').trim();
+    }
+  }
+  return '';
 }
 
 export function extractAuthError(error, fallbackMessage) {
@@ -43,14 +61,30 @@ export function extractAuthError(error, fallbackMessage) {
   }
 
   const status = error.response?.status;
+  const data = error.response?.data;
   const serverMessage =
-    error.response?.data?.message || error.response?.data?.error;
+    data?.message ||
+    data?.error ||
+    extractValidationDetail(data?.detail) ||
+    extractValidationDetail(data?.errors);
 
   if (status === 401) {
-    return 'Invalid email or password. Please check your credentials and try again.';
+    return (
+      serverMessage ||
+      'Invalid email or password. Please check your credentials and try again.'
+    );
+  }
+  if (status === 403) {
+    return serverMessage || 'Your account does not have permission to continue.';
   }
   if (status === 409) {
-    return serverMessage || 'Unable to complete registration with the details provided.';
+    return (
+      serverMessage ||
+      'Unable to complete registration with the details provided.'
+    );
+  }
+  if (status === 422 && serverMessage) {
+    return serverMessage;
   }
   if (status === 429) {
     return 'Too many attempts. Please wait a moment before trying again.';
@@ -58,8 +92,11 @@ export function extractAuthError(error, fallbackMessage) {
   if (status && serverMessage) {
     return serverMessage;
   }
+  if (error.code === 'ECONNABORTED') {
+    return 'The request timed out. Ensure the API server is responding and try again.';
+  }
   if (error.code === 'ERR_NETWORK' || !error.response) {
-    return 'Unable to reach the StyleSense authentication server. Ensure the backend API is running and try again.';
+    return 'Unable to reach the StyleSense authentication server. Ensure the API server is running and try again.';
   }
   return fallbackMessage;
 }
@@ -142,17 +179,22 @@ export async function forgotPasswordRequest({ email }) {
 export async function resetPasswordRequest({ token, password }) {
   if (isDevAuthMockEnabled()) {
     if (token === 'expired') {
-      const err = new Error('This password reset link has expired. Please request a new one.');
+      const err = new Error(
+        'This password reset link has expired. Please request a new one.'
+      );
       err.isMockError = true;
       throw err;
     }
     if (token === 'invalid') {
-      const err = new Error('This password reset link is invalid. Please request a new one.');
+      const err = new Error(
+        'This password reset link is invalid. Please request a new one.'
+      );
       err.isMockError = true;
       throw err;
     }
     return {
-      message: 'Your password has been updated. You can now sign in with your new password.',
+      message:
+        'Your password has been updated. You can now sign in with your new password.',
       isMock: true,
     };
   }

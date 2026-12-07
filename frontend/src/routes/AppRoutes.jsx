@@ -15,6 +15,9 @@ const Profile = lazy(() => import('../features/auth/Profile.jsx'));
 
 const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
 const StyleDNA = lazy(() => import('../features/styleDNA/StyleDNA.jsx'));
+const AestheticsGallery = lazy(() =>
+  import('../features/styleDNA/AestheticsGallery.jsx')
+);
 const Preferences = lazy(() => import('../features/preferences/Preferences.jsx'));
 const Closet = lazy(() => import('../features/closet/Closet.jsx'));
 const OutfitRecommendation = lazy(() =>
@@ -60,6 +63,10 @@ function AppRoutes() {
         >
           <Route path={ROUTES.DASHBOARD} element={<Dashboard />} />
           <Route path={ROUTES.STYLE_DNA} element={<StyleDNA />} />
+          <Route
+            path={ROUTES.STYLE_DNA_AESTHETICS}
+            element={<AestheticsGallery />}
+          />
           <Route path={ROUTES.PREFERENCES} element={<Preferences />} />
           <Route path={ROUTES.CLOSET} element={<Closet />} />
           <Route path={ROUTES.RECOMMENDATIONS} element={<OutfitRecommendation />} />
