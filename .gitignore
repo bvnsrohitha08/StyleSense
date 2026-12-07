@@ -84,3 +84,6 @@ backend/instance/*
 
 # Local Flask environment
 .flaskenv
+
+# Prevent backend archive uploads
+/backend.zip
