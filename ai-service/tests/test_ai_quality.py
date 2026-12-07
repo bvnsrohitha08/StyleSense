@@ -451,6 +451,42 @@ class OutfitRecommendationSafetyTests(unittest.TestCase):
         self.assertEqual(response.outfits[0].item_ids, [11, 22])
         self.assertEqual(response.model, "openai/gpt-oss-120b")
 
+    def test_removes_unsupported_mobility_claim_from_outfit_rationale(self) -> None:
+        from app.schemas.recommendations import OutfitRecommendationResponse
+
+        response = OutfitRecommendationResponse.model_validate({
+            "outfits": [{
+                "item_ids": [11, 22],
+                "rationale": "The colors work for dinner, while allowing easy movement.",
+                "compatibility_score": 0.8,
+                "caveats": [],
+            }],
+            "model": "test-model",
+            "sources": [],
+        })
+        request = self.request.model_copy(update={"comfort_constraints": ["easy movement"]})
+        cleaned = recommendations._remove_unverified_mobility_claims(response, request)
+        self.assertEqual(cleaned.outfits[0].rationale, "The wardrobe records do not verify movement comfort for these items.")
+        self.assertIn("Wardrobe records do not verify movement comfort.", cleaned.outfits[0].caveats)
+
+    def test_keeps_grounded_sentences_and_filters_mobility_promise(self) -> None:
+        from app.schemas.recommendations import OutfitRecommendationResponse
+
+        response = OutfitRecommendationResponse.model_validate({
+            "outfits": [{
+                "item_ids": [11, 22],
+                "rationale": "The blue and black colors are simple for dinner. These pieces ensure easy movement.",
+                "compatibility_score": 0.8,
+                "caveats": [],
+            }],
+            "model": "test-model",
+            "sources": [],
+        })
+        request = self.request.model_copy(update={"comfort_constraints": ["easy movement"]})
+        cleaned = recommendations._remove_unverified_mobility_claims(response, request)
+        self.assertEqual(cleaned.outfits[0].rationale, "The blue and black colors are simple for dinner.")
+        self.assertIn("Wardrobe records do not verify movement comfort.", cleaned.outfits[0].caveats)
+
     def test_live_outfit_fixture_is_valid_and_unique(self) -> None:
         path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "outfit_recommendation_case.json"
         case = json.loads(path.read_text(encoding="utf-8"))

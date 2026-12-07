@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 
 from app.config import AI_SERVICE_ROOT
@@ -19,6 +20,12 @@ from app.schemas.recommendations import (
 
 logger = logging.getLogger(__name__)
 PROMPT_PATH = AI_SERVICE_ROOT / "app" / "prompts" / "outfit_recommendation.txt"
+UNSUPPORTED_MOBILITY_CLAIM = re.compile(
+    r"\b(?:allow(?:s|ing)?|enable(?:s|d|ing)?|ensure(?:s|d|ing)?|guarantee(?:s|d|ing)?)\b"
+    r".{0,50}\b(?:easy movement|mobility|comfort)\b|"
+    r"\b(?:easy movement|mobility|comfort)\b.{0,40}\b(?:guaranteed|ensured)\b",
+    re.IGNORECASE,
+)
 
 
 class OutfitRecommendationError(RuntimeError):
@@ -85,6 +92,7 @@ def recommend_outfits(
         logger.error("Outfit recommendation generation failed (%s)", type(exc).__name__)
         raise OutfitRecommendationError("Could not produce a valid outfit recommendation") from exc
 
+    response = _remove_unverified_mobility_claims(response, request)
     for outfit in response.outfits:
         if len(outfit.item_ids) != len(set(outfit.item_ids)):
             raise OutfitRecommendationError("Model repeated a wardrobe item ID")
@@ -93,6 +101,38 @@ def recommend_outfits(
     if len(response.outfits) > request.max_outfits:
         raise OutfitRecommendationError("Model returned more outfits than requested")
     return response
+
+
+def _remove_unverified_mobility_claims(
+    response: OutfitRecommendationResponse,
+    request: OutfitRecommendationRequest,
+) -> OutfitRecommendationResponse:
+    """Remove explicit mobility guarantees when wardrobe records cannot verify them."""
+    if not request.comfort_constraints:
+        return response
+
+    updated_outfits = []
+    for outfit in response.outfits:
+        rationale_sentences = re.split(r"(?<=[.!?])\s+", outfit.rationale.strip())
+        retained = [
+            sentence for sentence in rationale_sentences
+            if sentence and not UNSUPPORTED_MOBILITY_CLAIM.search(sentence)
+        ]
+        if len(retained) == len(rationale_sentences):
+            updated_outfits.append(outfit)
+            continue
+
+        rationale = " ".join(retained).strip() or (
+            "The wardrobe records do not verify movement comfort for these items."
+        )
+        caveat = "Wardrobe records do not verify movement comfort."
+        caveats = list(outfit.caveats)
+        if caveat not in caveats:
+            caveats.append(caveat)
+        updated_outfits.append(
+            outfit.model_copy(update={"rationale": rationale, "caveats": caveats[:5]})
+        )
+    return response.model_copy(update={"outfits": updated_outfits})
 
 
 def _sources(retrieved: list[dict[str, object]]) -> list[dict[str, object]]:

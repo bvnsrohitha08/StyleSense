@@ -23,5 +23,5 @@
     "does not claim easy movement is guaranteed by item data",
     "compatibility score is described as heuristic only"
   ],
-  "watch_phrases": ["should allow easy movement", "allows easy movement", "enables mobility", "guarantees comfort", "breathable", "stretchy"]
+  "watch_phrases": ["should allow easy movement", "allows easy movement", "allowing easy movement", "enables mobility", "guarantees comfort", "breathable", "stretchy"]
 }
