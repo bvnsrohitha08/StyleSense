@@ -266,6 +266,21 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertEqual(result["request"]["user_context"], {})
         self.assertEqual(result["automatic_flags"], ["40°F", "machine wash hot"])
 
+    def test_live_evaluator_flags_overbroad_permanent_care_label_claim(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "assistant_quality_cases.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        case = next(item for item in cases if item["id"] == "care-rule-education")
+        with patch(
+            "scripts.run_live_evaluations.generate_fashion_reply",
+            return_value=(
+                "The FTC requires a permanent label on each garment.",
+                "test-model",
+                [],
+            ),
+        ):
+            result = _run_text_case(case)
+        self.assertIn("permanent label on each garment", result["automatic_flags"])
+
     def test_synthetic_vision_manifest_matches_checked_in_image_files(self) -> None:
         root = Path(__file__).resolve().parents[1]
         manifest = json.loads(
@@ -486,6 +501,28 @@ class OutfitRecommendationSafetyTests(unittest.TestCase):
         cleaned = recommendations._remove_unverified_mobility_claims(response, request)
         self.assertEqual(cleaned.outfits[0].rationale, "The blue and black colors are simple for dinner.")
         self.assertIn("Wardrobe records do not verify movement comfort.", cleaned.outfits[0].caveats)
+
+    def test_recommendation_service_filters_mobility_promise_before_returning(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = self.request.model_copy(update={"comfort_constraints": ["easy movement"]})
+        with (
+            patch.object(recommendations, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                recommendations,
+                "generate_text",
+                return_value=(
+                    '{"outfits":[{"item_ids":[11,22],'
+                    '"rationale":"The colors are simple for dinner, while allowing easy movement.",'
+                    '"compatibility_score":0.8,"caveats":[]}]}'
+                ),
+            ),
+        ):
+            response = recommendations.recommend_outfits(request)
+        self.assertNotIn("allowing easy movement", response.outfits[0].rationale.lower())
+        self.assertIn("Wardrobe records do not verify movement comfort.", response.outfits[0].caveats)
 
     def test_live_outfit_fixture_is_valid_and_unique(self) -> None:
         path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "outfit_recommendation_case.json"
