@@ -19,6 +19,20 @@
       "review_status": "source_and_license_reviewed"
     },
     {
+      "id": "ftc-clothes-captioning-guidance",
+      "title": "Clothes Captioning: Complying with the Care Labeling Rule",
+      "authors": ["Federal Trade Commission"],
+      "publisher": "Federal Trade Commission",
+      "published": "2014",
+      "url": "https://www.ftc.gov/business-guidance/resources/clothes-captioning-complying-care-labeling-rule",
+      "license": "U.S. government-authored guidance; public domain in the United States, subject to 17 U.S.C. §105 exceptions",
+      "license_url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title17/html/USCODE-2024-title17-chap1-sec105.htm",
+      "provenance_type": "public_domain_us_government",
+      "accessed_at": "2026-12-07",
+      "limitations": "U.S.-specific FTC business guidance about covered products and parties; consult the rule text for legal interpretation.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
       "id": "project-fabric-guidance",
       "title": "StyleSense fabric and care response policy",
       "authors": ["StyleSense AI project team"],
@@ -38,7 +52,13 @@
       "title": "Follow the care instructions for the specific garment",
       "source_id": "ftc-care-labeling-rule",
       "tags": ["fabric", "garment-care", "labels"],
-      "content": "The U.S. Federal Trade Commission's care-labeling rule requires manufacturers and importers of covered apparel to provide regular care instructions and warnings on labels. For advice about an owned garment, prioritize its actual care label or manufacturer instructions. If the label is missing or the item is delicate, embellished, blended, or vintage, do not guess a wash or heat setting; recommend checking the maker or a qualified cleaner. The cited rule is U.S.-specific and describes labeling duties, not a legal duty for the wearer."
+      "content": "The U.S. Federal Trade Commission's care-labeling rule requires manufacturers and importers of covered apparel to provide regular care instructions and warnings on labels. For advice about an owned garment, StyleSense should tell the user to prioritize its actual care label or manufacturer instructions. If the label is missing or the item is delicate, embellished, blended, or vintage, StyleSense should not guess a wash or heat setting; it can suggest that the user check with the maker or a qualified cleaner. The cited rule is U.S.-specific and describes labeling duties for covered parties."
+    },
+    {
+      "title": "Use reliable evidence for care instructions and warnings",
+      "source_id": "ftc-clothes-captioning-guidance",
+      "tags": ["fabric", "garment-care", "FTC", "evidence"],
+      "content": "The Federal Trade Commission's U.S. Care Labeling Rule covers manufacturers and importers of textile apparel and certain piece goods, and organizations that direct or control their manufacture or import. Covered parties must provide complete regular-care instructions or warnings when cleaning without harm is not possible, and must have a reasonable basis supported by reliable evidence. FTC guidance says experience and industry expertise may support instructions in some cases; in other cases, testing may be needed. Evidence should support care for the garment as a whole, including components. This is U.S.-specific business compliance guidance; consult the rule text for legal interpretation."
     },
     {
       "title": "A fiber name alone does not determine comfort or care",

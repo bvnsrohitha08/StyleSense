@@ -86,6 +86,47 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertIn("cold machine-wash", reply)
         self.assertNotIn("I can’t guarantee", reply)
 
+    def test_general_care_label_rule_question_reaches_retrieval_and_generation(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                self.query = query
+                return [{"title": "Care-label rule scope", "source": "https://example.test/care-rule", "chunk_index": 0, "score": 0.8, "text": "Manufacturers and importers provide care instructions for covered garments."}]
+
+        rag = FakeRAG()
+        request = FashionChatRequest(message="What does the FTC care-labeling rule require garment makers to do?")
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=rag),
+            patch.object(fashion_chat_service, "generate_text", return_value="It requires covered manufacturers and importers to provide care instructions.") as generator,
+        ):
+            reply, model, sources = fashion_chat_service.generate_fashion_reply(request)
+        self.assertEqual(model, "openai/gpt-oss-120b")
+        self.assertIn("care instructions", reply)
+        self.assertEqual(rag.query, request.message)
+        generator.assert_called_once()
+        self.assertEqual(sources[0]["source"], "https://example.test/care-rule")
+
+    def test_inline_sources_footer_is_removed_but_api_sources_are_preserved(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return [{"title": "Care rule", "source": "https://example.test/care-rule", "chunk_index": 0, "score": 0.8, "text": "Covered makers provide reliable care instructions."}]
+
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                fashion_chat_service,
+                "generate_text",
+                return_value=(
+                    "Covered makers provide reliable care instructions.\n\n"
+                    "Sources:\n- Fake source"
+                ),
+            ),
+        ):
+            reply, _, sources = fashion_chat_service.generate_fashion_reply(
+                FashionChatRequest(message="What does the rule require?")
+            )
+        self.assertEqual(reply, "Covered makers provide reliable care instructions.")
+        self.assertEqual(sources[0]["source"], "https://example.test/care-rule")
+
     def test_current_trend_query_returns_verified_source_limitation(self) -> None:
         class FakeRAG:
             def retrieve(self, query: str):

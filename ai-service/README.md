@@ -123,7 +123,7 @@ services.
 The first embedding operation downloads the selected FastEmbed model to the
 local model cache. The checked-in `data/knowledge/` directory is the startup
 source; non-empty `.json`, `.md`, and `.txt` files are read as documents. The
-seven JSON manifests hold 19 original summaries and project-authored guidance.
+seven JSON manifests hold 20 original summaries and project-authored guidance.
 Each record carries source title, author, publisher, year/date, URL, reuse
 license, access date, limitations, and review status. External summaries are
 limited to CC BY 4.0 or U.S. federal public-domain material; no NC/ND source is
@@ -246,7 +246,7 @@ IDs explicitly. This prevents known failure modes and avoids token cost for
 those turns. Other text responses use GPT-OSS with a 500-token completion cap
 and low reasoning effort; image descriptions use Qwen.
 
-With `GROQ_API_KEY` configured in local `ai-service/.env`, run six synthetic
+With `GROQ_API_KEY` configured in local `ai-service/.env`, run seven synthetic
 assistant cases and one wardrobe-aware outfit case through the actual
 GPT-OSS/RAG paths, and optionally one or more images through Qwen's structured
 vision path:

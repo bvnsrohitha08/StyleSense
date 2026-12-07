@@ -128,12 +128,20 @@ class RAGEndpointTests(unittest.TestCase):
 
     def test_manifest_loader_preserves_source_license_and_attribution(self) -> None:
         documents = load_documents()
-        self.assertEqual(len(documents), 19)
+        self.assertEqual(len(documents), 20)
         researched = next(item for item in documents if item.source.startswith("https://doi.org/"))
         self.assertTrue(researched.source_title)
         self.assertTrue(researched.publisher)
         self.assertIn("CC BY", researched.source_license)
         self.assertTrue(researched.license_url.startswith("https://creativecommons.org/"))
+        ftc_guidance = next(
+            item
+            for item in documents
+            if item.source.endswith("/clothes-captioning-complying-care-labeling-rule")
+        )
+        self.assertIn("reliable evidence", ftc_guidance.content)
+        self.assertEqual(ftc_guidance.publisher, "Federal Trade Commission")
+        self.assertIn("public domain", ftc_guidance.source_license)
 
 
 if __name__ == "__main__":
