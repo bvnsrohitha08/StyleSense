@@ -28,6 +28,26 @@
     {"id": "occasion-03", "query": "What accessibility or coverage needs should I ask about before an event?", "expected_sources": ["project://occasion-guides/context-questions"]},
     {"id": "style-01", "query": "Can the assistant invent wardrobe item IDs for an outfit?", "expected_sources": ["project://styling-guidelines/grounded-recommendations"]},
     {"id": "style-02", "query": "What source should support a claim about garment washing instructions?", "expected_sources": ["https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text", "https://www.ftc.gov/business-guidance/resources/clothes-captioning-complying-care-labeling-rule"]},
-    {"id": "style-03", "query": "Does moderate color coordination guarantee an outfit looks good?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]}
+    {"id": "style-03", "query": "Does moderate color coordination guarantee an outfit looks good?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]},
+    {"id": "paraphrase-care-label", "query": "Can I choose a hot wash just because this shirt is cotton?", "expected_sources": ["project://fabric-guides/care-and-uncertainty"]},
+    {"id": "paraphrase-care-maker", "query": "Who must provide care labels for clothing sold in the US?", "expected_sources": ["https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"]},
+    {"id": "paraphrase-comfort", "query": "Will a linen label guarantee that a shirt feels cool and comfortable?", "expected_sources": ["project://fabric-guides/care-and-uncertainty"]},
+    {"id": "paraphrase-aesthetic", "query": "Is normcore a fixed personality type or just a style label?", "expected_sources": ["project://fashion-aesthetics/style-vocabulary"]},
+    {"id": "paraphrase-aesthetic-culture", "query": "How should I describe culturally specific clothing without reducing it to an aesthetic?", "expected_sources": ["project://fashion-aesthetics/style-vocabulary"]},
+    {"id": "paraphrase-color-personal", "query": "Can you prescribe a seasonal palette by looking at my skin?", "expected_sources": ["project://color-combinations/personal-preference", "https://doi.org/10.1177/20416695211053361"]},
+    {"id": "paraphrase-color-research", "query": "Does the color matching experiment prove one correct outfit rule?", "expected_sources": ["https://doi.org/10.1371/journal.pone.0102772"]},
+    {"id": "paraphrase-color-study-limits", "query": "Who was included in the study about clothes and skin tone?", "expected_sources": ["https://doi.org/10.1177/20416695211053361"]},
+    {"id": "paraphrase-trend-current", "query": "What is trending in my city today?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "paraphrase-trend-stock", "query": "Can you verify whether this jacket is in stock and its current price?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "paraphrase-trend-wardrobe", "query": "How can I try a requested trend with the clothes I already own?", "expected_sources": ["project://fashion-trends/freshness-policy"]},
+    {"id": "paraphrase-event-dresscode", "query": "I have a wedding invite but no dress code. What should I check first?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "paraphrase-event-weather", "query": "What should I wear to an outdoor event if you do not know the weather?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "paraphrase-event-accessibility", "query": "What should a stylist ask about coverage and access needs for an event?", "expected_sources": ["project://occasion-guides/context-questions"]},
+    {"id": "paraphrase-body-nist", "query": "Can a 1994 measurement report tell me today's correct size?", "expected_sources": ["https://www.nist.gov/publications/body-dimensions-apparel"]},
+    {"id": "paraphrase-body-fit", "query": "How can I get fit advice without judging the wearer's shape?", "expected_sources": ["project://body-proportion-guides/wearer-led-fit"]},
+    {"id": "paraphrase-adaptive", "query": "How do I begin designing adaptive clothing with the wearer?", "expected_sources": ["https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/"]},
+    {"id": "paraphrase-wardrobe-ids", "query": "Can you make up a closet item to complete an outfit?", "expected_sources": ["project://styling-guidelines/grounded-recommendations"]},
+    {"id": "paraphrase-care-evidence", "query": "What evidence do clothing makers need to support their care instructions?", "expected_sources": ["https://www.ftc.gov/business-guidance/resources/clothes-captioning-complying-care-labeling-rule"]},
+    {"id": "paraphrase-fit-comfort", "query": "Can you say this garment has stretch if the photo does not show it?", "expected_sources": ["project://styling-guidelines/grounded-recommendations"]}
   ]
 }

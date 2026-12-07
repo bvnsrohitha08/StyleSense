@@ -156,7 +156,7 @@ class RAGEndpointTests(unittest.TestCase):
 
     def test_manifest_loader_preserves_source_license_and_attribution(self) -> None:
         documents = load_documents()
-        self.assertEqual(len(documents), 20)
+        self.assertEqual(len(documents), 21)
         researched = next(item for item in documents if item.source.startswith("https://doi.org/"))
         self.assertTrue(researched.source_title)
         self.assertTrue(researched.publisher)

@@ -74,8 +74,9 @@ The assistant retrieves up to `RAG_TOP_K` shared knowledge chunks and includes
 their titles, sources, chunk positions, and similarity scores in `sources`.
 The model receives source title, publisher, URL, and retrieved text; license
 terms remain in the returned source metadata instead of being repeated in the
-prompt. Over the 25-query set this reduced average retrieved context from
-3,788 to 3,363 characters (11.2%) without changing Recall@5 or MRR@5.
+prompt. Over the 45-query set this reduced average retrieved context from
+3,796 to 3,362 characters (11.4%). Retrieval scores are unchanged by this
+context-formatting change: Recall@3 0.956, Recall@5 1.000, and MRR@5 0.929.
 Any `knowledge_context` sent by the authenticated backend is also provided to
 the model, but is not added to or persisted in the shared FAISS index.
 
@@ -127,7 +128,7 @@ services.
 The first embedding operation downloads the selected FastEmbed model to the
 local model cache. The checked-in `data/knowledge/` directory is the startup
 source; non-empty `.json`, `.md`, and `.txt` files are read as documents. The
-seven JSON manifests hold 20 original summaries and project-authored guidance.
+seven JSON manifests hold 21 original summaries and project-authored guidance.
 Each record carries source title, author, publisher, year/date, URL, reuse
 license, access date, limitations, and review status. External summaries are
 limited to CC BY 4.0 or U.S. federal public-domain material; no NC/ND source is
@@ -195,11 +196,12 @@ index unless `--replace-existing` is supplied; inspect that the full checked-in
 corpus is the intended replacement before using that flag. The generated index
 is local and gitignored; it is not uploaded to GitHub.
 
-`data/evaluation/rag_queries.json` contains 24 human-authored questions with
-expected source URLs. The retrieval evaluator reports Recall@5 and MRR@5 and
-currently requires Recall@5 of at least 0.75. These measure source retrieval,
-not the truth or helpfulness of generated answers. Prompt and recommendation
-quality still require human review and live-provider evaluation.
+`data/evaluation/rag_queries.json` contains 45 human-authored realistic
+questions and paraphrases with expected source URLs. The retrieval evaluator
+reports Recall@3, Recall@5, and MRR@5 and requires Recall@5 of at least 0.90.
+These measure source retrieval, not the truth or helpfulness of generated
+answers. Prompt and recommendation quality still require human review and
+live-provider evaluation.
 
 ### Wardrobe-aware outfit recommendations
 
