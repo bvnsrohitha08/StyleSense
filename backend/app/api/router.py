@@ -8,13 +8,17 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db.exceptions import RecordNotFoundError
 from app.dependencies import get_current_active_user, get_db
+from app.modules.auth.auth_routes import router as auth_router
 from app.modules.auth.models import User
-from app.modules.closet.repository import (
-    create_clothing_item,
-    deactivate_clothing_item,
-    list_clothing_items,
-    require_clothing_item,
-    update_clothing_item,
+from app.modules.assistant.assistant_routes import router as assistant_router
+from app.modules.closet.closet_routes import router as closet_router
+from app.modules.preferences.preference_routes import router as preference_router
+from app.modules.recommendations.recommendation_routes import (
+    router as recommendation_router,
+)
+from app.modules.style_dna.style_dna_routes import (
+    body_analysis_router,
+    style_dna_router,
 )
 from app.modules.preferences.repository import get_preferences, list_brands, search_brands
 from app.modules.shopping.models import Product
@@ -32,9 +36,15 @@ from app.schemas.common import (
     StyleDNAResponse,
     UserProfileResponse,
 )
-from app.services.database_service import transaction_scope
 
 api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(auth_router)
+api_router.include_router(style_dna_router)
+api_router.include_router(body_analysis_router)
+api_router.include_router(preference_router)
+api_router.include_router(closet_router)
+api_router.include_router(recommendation_router)
+api_router.include_router(assistant_router)
 
 
 def _is_demonstration_product(product: Product) -> bool:

@@ -66,6 +66,27 @@ class Settings(BaseSettings):
     test_database_url: str | None = Field(default=None, alias="TEST_DATABASE_URL")
     database_echo: bool = Field(default=False, alias="DATABASE_ECHO")
     sqlite_busy_timeout_ms: int = Field(default=5000, ge=0, alias="SQLITE_BUSY_TIMEOUT_MS")
+    jwt_secret_key: str = Field(default="", alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_token_expire_minutes: int = Field(
+        default=60,
+        ge=1,
+        le=10080,
+        alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES",
+    )
+    ai_provider: str = Field(default="groq", alias="AI_PROVIDER")
+    ai_api_key: str = Field(default="", alias="AI_API_KEY")
+    ai_model: str = Field(default="llama-3.3-70b-versatile", alias="AI_MODEL")
+    ai_base_url: str = Field(
+        default="https://api.groq.com/openai/v1",
+        alias="AI_BASE_URL",
+    )
+    ai_timeout_seconds: float = Field(
+        default=20.0,
+        ge=1.0,
+        le=120.0,
+        alias="AI_TIMEOUT_SECONDS",
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

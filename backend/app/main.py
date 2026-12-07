@@ -1,3 +1,4 @@
+
 """StyleSense FastAPI application entry point and lifespan configuration."""
 
 from __future__ import annotations
@@ -14,16 +15,12 @@ from app.api.router import api_router
 from app.config import settings
 from app.database import engine
 from app.middleware.error_handlers import register_exception_handlers
+from app.utils.logger import configure_logging
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Manage FastAPI startup and clean database engine disposal on shutdown.
-
-    Note:
-        Schema creation and seeding are never executed automatically during
-        startup; Alembic migrations remain the single authoritative mechanism.
-    """
+    """Manage database engine disposal on shutdown."""
     yield
     engine.dispose()
 
@@ -40,9 +37,11 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Configure CORS
     allowed_origins = [
         origin for origin in settings.cors_origins if origin and origin != "*"
     ]
+
     if allowed_origins:
         application.add_middleware(
             CORSMiddleware,
@@ -52,9 +51,13 @@ def create_app() -> FastAPI:
             allow_headers=["Authorization", "Content-Type"],
         )
 
+    # Register exception handlers
     register_exception_handlers(application)
+
+    # Register API routers
     application.include_router(health_router)
     application.include_router(api_router)
+
     return application
 
 

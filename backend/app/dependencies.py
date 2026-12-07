@@ -9,7 +9,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.modules.auth.auth_service import TokenValidationError, decode_access_token
 from app.modules.auth.models import User
+from app.modules.auth.repository import get_user_by_id
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -35,20 +37,36 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """Authentication dependency contract for verifying the caller identity.
+    """Verify the Bearer JWT access token and return the authenticated user."""
+    if (
+        credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not credentials.credentials.strip()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required to access this resource.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
-    Fail-closed implementation: until the authentication module provides JWT
-    issuance and signature verification, all private API requests fail with
-    ``401 Unauthorized``. Never trusts arbitrary user IDs or ``X-User-ID``
-    headers. Automated tests override this dependency explicitly via
-    ``app.dependency_overrides[get_current_user]``.
-    """
-    _ = (credentials, db)
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication is required to access this resource.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    try:
+        user_id = decode_access_token(credentials.credentials)
+    except TokenValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc) or "Invalid or expired authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    user = get_user_by_id(db, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user account was not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return user
 
 
 def get_current_active_user(
