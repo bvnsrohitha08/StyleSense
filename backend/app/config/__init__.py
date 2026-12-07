@@ -23,6 +23,7 @@ _SPEC.loader.exec_module(_module)
 BACKEND_DIR = _module.BACKEND_DIR
 Settings = _module.Settings
 get_settings = _module.get_settings
+is_insecure_jwt_secret = _module.is_insecure_jwt_secret
 resolve_sqlite_database_url = _module.resolve_sqlite_database_url
 settings = _module.settings
 
@@ -30,6 +31,7 @@ __all__ = [
     "BACKEND_DIR",
     "Settings",
     "get_settings",
+    "is_insecure_jwt_secret",
     "resolve_sqlite_database_url",
     "settings",
 ]

@@ -10,7 +10,7 @@ import jwt
 from jwt import InvalidTokenError
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import is_insecure_jwt_secret, settings
 from app.db.exceptions import DuplicateRecordError
 from app.modules.auth.auth_validation import (
     UserLoginRequest,
@@ -53,10 +53,10 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 def _get_jwt_secret() -> str:
     secret = (settings.jwt_secret_key or "").strip()
-    if not secret:
+    if is_insecure_jwt_secret(secret, production=settings.is_production):
         raise APIError(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Authentication secret key is not configured.",
+            detail="Authentication secret key is not properly configured.",
             error_code="auth_configuration_error",
         )
     return secret
@@ -81,8 +81,8 @@ def create_access_token(user_id: int) -> tuple[str, int]:
 def decode_access_token(token: str) -> int:
     """Verify a JWT access token and return the authenticated user ID."""
     secret = (settings.jwt_secret_key or "").strip()
-    if not secret:
-        raise TokenValidationError("Authentication secret key is not configured.")
+    if is_insecure_jwt_secret(secret, production=settings.is_production):
+        raise TokenValidationError("Authentication secret key is not properly configured.")
 
     try:
         payload = jwt.decode(

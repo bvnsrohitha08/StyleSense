@@ -49,13 +49,16 @@ def create_db_engine(
     if is_sqlite:
         connect_args["check_same_thread"] = False
 
-    db_engine = create_engine(
-        normalized_url,
-        echo=use_echo,
-        connect_args=connect_args,
-        future=True,
-        pool_pre_ping=True,
-    )
+    engine_kwargs: dict[str, Any] = {
+        "echo": use_echo,
+        "connect_args": connect_args,
+        "future": True,
+        "pool_pre_ping": True,
+    }
+    if not is_sqlite:
+        engine_kwargs["pool_recycle"] = 1800
+
+    db_engine = create_engine(normalized_url, **engine_kwargs)
 
     if is_sqlite:
         should_use_wal = enable_wal and is_file_sqlite

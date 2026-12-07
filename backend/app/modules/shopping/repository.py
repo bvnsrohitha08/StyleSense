@@ -180,8 +180,32 @@ def upsert_product(
     return product
 
 
-def add_to_wishlist(db: Session, user_id: int, product_id: int) -> WishlistItem:
-    """Add an active catalog product to a user's wishlist, rejecting duplicates."""
+VALID_SHOPPING_STATUSES = ("pending", "purchased")
+
+
+def _normalize_shopping_status(status: str) -> str:
+    clean = status.strip().lower()
+    if clean not in VALID_SHOPPING_STATUSES:
+        raise InvalidDataError("Shopping item status must be 'pending' or 'purchased'.")
+    return clean
+
+
+def _normalize_notes(notes: str | None) -> str | None:
+    if notes is None:
+        return None
+    clean = notes.strip()
+    return clean or None
+
+
+def add_to_wishlist(
+    db: Session,
+    user_id: int,
+    product_id: int,
+    *,
+    notes: str | None = None,
+    status: str = "pending",
+) -> WishlistItem:
+    """Add an active catalog product to a user's shopping/wishlist, rejecting duplicates."""
     require_user_by_id(db, user_id)
     product = get_product(db, product_id, active_only=True)
     if product is None:
@@ -194,12 +218,114 @@ def add_to_wishlist(db: Session, user_id: int, product_id: int) -> WishlistItem:
         )
     ).first()
     if existing is not None:
-        raise DuplicateRecordError("Product is already in the user's wishlist.")
+        raise DuplicateRecordError("Product is already in the user's shopping list.")
 
-    item = WishlistItem(user_id=user_id, product_id=product_id)
+    item = WishlistItem(
+        user_id=user_id,
+        product_id=product_id,
+        notes=clean_notes,
+        status=clean_status,
+    )
     db.add(item)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise translate_integrity_error(exc) from exc
+    return require_wishlist_item(db, user_id, product_id)
+
+
+def get_wishlist_item(
+    db: Session,
+    user_id: int,
+    product_id: int,
+) -> WishlistItem | None:
+    """Retrieve a shopping/wishlist entry owned by ``user_id`` with its active product."""
+    stmt = (
+        select(WishlistItem)
+        .options(selectinload(WishlistItem.product).selectinload(Product.brand))
+        .join(Product, Product.id == WishlistItem.product_id)
+        .where(
+            WishlistItem.user_id == user_id,
+            WishlistItem.product_id == product_id,
+            Product.is_active.is_(True),
+        )
+    )
+    return db.scalars(stmt).first()
+
+
+def require_wishlist_item(
+    db: Session,
+    user_id: int,
+    product_id: int,
+) -> WishlistItem:
+    """Retrieve an owned shopping/wishlist entry or raise ``RecordNotFoundError``."""
+    item = get_wishlist_item(db, user_id, product_id)
+    if item is None:
+        raise RecordNotFoundError("Shopping item not found.")
     return item
+
+
+def list_wishlist_items(
+    db: Session,
+    user_id: int,
+    *,
+    status: str | None = None,
+    category: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> list[WishlistItem]:
+    """List shopping/wishlist entries owned by ``user_id`` with product details."""
+    bounded_limit, bounded_offset = normalize_pagination(limit, offset)
+    stmt = (
+        select(WishlistItem)
+        .options(selectinload(WishlistItem.product).selectinload(Product.brand))
+        .join(Product, Product.id == WishlistItem.product_id)
+        .where(WishlistItem.user_id == user_id, Product.is_active.is_(True))
+    )
+    if status is not None and status.strip():
+        stmt = stmt.where(WishlistItem.status == _normalize_shopping_status(status))
+    if category is not None and category.strip():
+        stmt = stmt.where(Product.category.ilike(category.strip()))
+
+    stmt = (
+        stmt.order_by(WishlistItem.created_at.desc(), WishlistItem.product_id.asc())
+        .limit(bounded_limit)
+        .offset(bounded_offset)
+    )
+    return list(db.scalars(stmt).all())
+
+
+def update_wishlist_item(
+    db: Session,
+    user_id: int,
+    product_id: int,
+    *,
+    notes: str | None = None,
+    clear_notes: bool = False,
+    status: str | None = None,
+) -> WishlistItem:
+    """Update notes and/or status on an owned shopping/wishlist entry."""
+    item = require_wishlist_item(db, user_id, product_id)
+    if clear_notes:
+        item.notes = None
+    elif notes is not None:
+        item.notes = _normalize_notes(notes)
+    if status is not None:
+        item.status = _normalize_shopping_status(status)
+
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise translate_integrity_error(exc) from exc
+    return require_wishlist_item(db, user_id, product_id)
+
+
+def delete_wishlist_item(db: Session, user_id: int, product_id: int) -> bool:
+    """Delete an owned shopping/wishlist entry or raise ``RecordNotFoundError``."""
+    item = require_wishlist_item(db, user_id, product_id)
+    db.delete(item)
+    db.flush()
+    return True
 
 
 def remove_from_wishlist(db: Session, user_id: int, product_id: int) -> bool:
