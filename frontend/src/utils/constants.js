@@ -19,6 +19,7 @@ export const ROUTES = {
   RESET_PASSWORD: '/reset-password',
   DASHBOARD: '/dashboard',
   STYLE_DNA: '/style-dna',
+  STYLE_DNA_AESTHETICS: '/style-dna/aesthetics',
   PREFERENCES: '/preferences',
   CLOSET: '/closet',
   RECOMMENDATIONS: '/recommendations',

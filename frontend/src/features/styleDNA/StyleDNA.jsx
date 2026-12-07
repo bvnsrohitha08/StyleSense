@@ -1,5 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Check, Palette, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useReducedMotion } from 'framer-motion';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Compass,
+  Edit3,
+  Fingerprint,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
@@ -7,161 +18,203 @@ import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
 import Input from '../../components/common/Input.jsx';
 import Loader from '../../components/common/Loader.jsx';
+import Skeleton from '../../components/common/Skeleton.jsx';
+import { ROUTES } from '../../utils/constants.js';
 import {
   createBodyAnalysis,
   deleteBodyAnalysis,
-  getSelectedAesthetics,
-  getStyleDNA,
-  listAesthetics,
+  extractStyleDnaError,
+  getStyleDnaRequest,
   listBodyAnalyses,
-  saveStyleDNA,
   supportsBodyAnalysis,
   updateBodyAnalysis,
 } from './styleDNAApi.js';
+import {
+  COLOR_PALETTE_OPTIONS,
+  PERSONALIZATION_PILLARS,
+  formatColorDisplayLabel,
+} from './styleDNAConfig.js';
+import StyleQuiz from './StyleQuiz.jsx';
 
-const USER_TYPE_OPTIONS = [
-  { value: 'student', label: 'Student' },
-  { value: 'working_professional', label: 'Working Professional' },
-  { value: 'creative', label: 'Creative / Designer' },
-  { value: 'everyday_casual', label: 'Everyday Casual' },
-  { value: 'frequent_traveler', label: 'Frequent Traveler' },
-];
+function getSwatchHex(colorName) {
+  const found = COLOR_PALETTE_OPTIONS.find(
+    (opt) => opt.name.toLowerCase() === colorName.trim().toLowerCase()
+  );
+  return found ? found.hex : null;
+}
 
-const SUGGESTED_COLORS = [
-  'Ivory',
-  'Navy',
-  'Olive',
-  'Charcoal',
-  'Terracotta',
-  'Beige',
-  'Sage Green',
-  'Espresso',
-  'Midnight Black',
-];
+function formatUpdatedAt(isoString) {
+  if (!isoString) return null;
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 function StyleDNA() {
-  const [loading, setLoading] = useState(true);
-  const [savingDna, setSavingDna] = useState(false);
-  const [savingBody, setSavingBody] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const shouldReduceMotion = useReducedMotion();
+  const activeProfileRef = useRef(null);
+  const initialRouteState = location.state;
+  const scrollToProfilePendingRef = useRef(
+    Boolean(initialRouteState?.scrollToActiveProfile)
+  );
 
-  const [aestheticsCatalog, setAestheticsCatalog] = useState([]);
-  const [userType, setUserType] = useState('');
-  const [preferredColors, setPreferredColors] = useState([]);
-  const [customColor, setCustomColor] = useState('');
-  const [styleDescription, setStyleDescription] = useState('');
-  const [selectedAestheticIds, setSelectedAestheticIds] = useState([]);
-
-  const [bodyAnalyses, setBodyAnalyses] = useState([]);
-  const [bodyImageUrl, setBodyImageUrl] = useState('');
-  const [bodySummaryText, setBodySummaryText] = useState('');
-  const [bodyFitFocus, setBodyFitFocus] = useState('');
-  const [bodyConsentChecked, setBodyConsentChecked] = useState(false);
+  const [profile, setProfile] = useState(
+    () => initialRouteState?.verifiedProfile || null
+  );
+  const [isLoading, setIsLoading] = useState(
+    () => !initialRouteState?.verifiedProfile
+  );
+  const [loadError, setLoadError] = useState('');
+  const [mode, setMode] = useState('intro'); // 'intro' | 'quiz'
+  const [quizInitialStep, setQuizInitialStep] = useState(0);
+  const [saveSuccessNotice, setSaveSuccessNotice] = useState(
+    () =>
+      initialRouteState?.aestheticsSuccess
+        ? {
+            ...initialRouteState.aestheticsSuccess,
+            placement: 'profile',
+          }
+        : null
+  );
 
   const bodySupported = supportsBodyAnalysis();
+  const [bodyAnalyses, setBodyAnalyses] = useState([]);
+  const [bodyLoading, setBodyLoading] = useState(bodySupported);
+  const [savingBody, setSavingBody] = useState(false);
+  const [bodyError, setBodyError] = useState('');
+  const [bodySuccess, setBodySuccess] = useState('');
+  const [bodyFitFocus, setBodyFitFocus] = useState('');
+  const [bodyImageUrl, setBodyImageUrl] = useState('');
+  const [bodySummaryText, setBodySummaryText] = useState('');
+  const [bodyConsentChecked, setBodyConsentChecked] = useState(false);
+
+  useEffect(() => {
+    if (
+      location.state?.aestheticsSuccess ||
+      location.state?.verifiedProfile ||
+      location.state?.scrollToActiveProfile
+    ) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
+
+  const scrollToActiveProfile = useCallback(() => {
+    const el = activeProfileRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const navOffset = window.innerWidth >= 768 ? 88 : 76;
+    const rect = el.getBoundingClientRect();
+    const targetY = Math.max(0, window.scrollY + rect.top - navOffset);
+    window.scrollTo({
+      top: targetY,
+      behavior: shouldReduceMotion ? 'auto' : 'smooth',
+    });
+  }, [shouldReduceMotion]);
+
+  useEffect(() => {
+    if (!isLoading && profile && scrollToProfilePendingRef.current) {
+      scrollToProfilePendingRef.current = false;
+      const frame = window.requestAnimationFrame(() => {
+        scrollToActiveProfile();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [isLoading, profile, scrollToActiveProfile]);
+
+  const loadStyleDna = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      const data = await getStyleDnaRequest();
+      setProfile(data);
+    } catch (error) {
+      setLoadError(
+        extractStyleDnaError(
+          error,
+          'Unable to load your Style DNA profile right now.'
+        )
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-
-    async function initStyleDNA() {
+    (async () => {
       try {
-        const [dna, catalog, selected, analyses] = await Promise.all([
-          getStyleDNA(),
-          listAesthetics({ limit: 100 }),
-          getSelectedAesthetics(),
-          bodySupported ? listBodyAnalyses({ limit: 20 }) : Promise.resolve({ items: [] }),
+        const [dnaData, bodyResult] = await Promise.all([
+          getStyleDnaRequest(),
+          bodySupported
+            ? listBodyAnalyses({ limit: 20 }).catch(() => ({ items: [] }))
+            : Promise.resolve({ items: [] }),
         ]);
-        if (!active) return;
-        setAestheticsCatalog(catalog.items);
-        if (dna) {
-          setUserType(dna.user_type || '');
-          setPreferredColors(
-            Array.isArray(dna.preferred_colors) ? dna.preferred_colors : []
-          );
-          setStyleDescription(dna.style_description || '');
-        }
-        setSelectedAestheticIds(selected.map((item) => item.id));
-        setBodyAnalyses(analyses.items || []);
-      } catch (err) {
         if (active) {
-          setError(err.message || 'Unable to load your Style DNA profile.');
+          setProfile(dnaData);
+          setBodyAnalyses(bodyResult.items || []);
+        }
+      } catch (error) {
+        if (active) {
+          setLoadError(
+            extractStyleDnaError(
+              error,
+              'Unable to load your Style DNA profile right now.'
+            )
+          );
         }
       } finally {
         if (active) {
-          setLoading(false);
+          setIsLoading(false);
+          setBodyLoading(false);
         }
       }
-    }
-
-    initStyleDNA();
+    })();
     return () => {
       active = false;
     };
   }, [bodySupported]);
 
-  const toggleColor = (color) => {
-    setPreferredColors((prev) => {
-      const exists = prev.some((c) => c.toLowerCase() === color.toLowerCase());
-      if (exists) {
-        return prev.filter((c) => c.toLowerCase() !== color.toLowerCase());
-      }
-      return [...prev, color];
+  const handleOpenQuiz = (stepIndex = 0) => {
+    setSaveSuccessNotice(null);
+    setQuizInitialStep(stepIndex);
+    setMode('quiz');
+  };
+
+  const handleSavedProfile = (verifiedProfile) => {
+    setProfile(verifiedProfile);
+    setMode('intro');
+    setSaveSuccessNotice({
+      title: 'Style DNA saved',
+      message: 'Your Style DNA has been saved to your account.',
+      placement: 'top',
     });
-  };
-
-  const handleAddCustomColor = (e) => {
-    e.preventDefault();
-    const cleaned = customColor.trim();
-    if (!cleaned) return;
-    if (!preferredColors.some((c) => c.toLowerCase() === cleaned.toLowerCase())) {
-      setPreferredColors((prev) => [...prev, cleaned]);
-    }
-    setCustomColor('');
-  };
-
-  const toggleAesthetic = (id) => {
-    setSelectedAestheticIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleSaveStyleDna = async (e) => {
-    e.preventDefault();
-    setSavingDna(true);
-    setError('');
-    setSuccess('');
-    try {
-      await saveStyleDNA({
-        user_type: userType || null,
-        preferred_colors: preferredColors,
-        style_description: styleDescription.trim() || null,
-        aesthetic_ids: selectedAestheticIds,
-      });
-      setSuccess('Style DNA and selected aesthetics saved.');
-    } catch (err) {
-      setError(err.message || 'Failed to save Style DNA.');
-    } finally {
-      setSavingDna(false);
-    }
   };
 
   const handleCreateBodyAnalysis = async (e) => {
     e.preventDefault();
     if (!bodySupported) return;
-    setError('');
-    setSuccess('');
+    setBodyError('');
+    setBodySuccess('');
 
     const cleanUrl = bodyImageUrl.trim();
     const cleanSummary = bodySummaryText.trim();
     const cleanFit = bodyFitFocus.trim();
 
     if (!cleanSummary && !cleanUrl && !cleanFit) {
-      setError('Provide proportion notes, fit guidance, or an authorized image URL.');
+      setBodyError(
+        'Provide proportion notes, fit guidance, or an authorized image URL.'
+      );
       return;
     }
     if (cleanUrl && !bodyConsentChecked) {
-      setError(
+      setBodyError(
         'Explicit consent confirmation is required when attaching a body analysis image URL.'
       );
       return;
@@ -181,16 +234,16 @@ function StyleDNA() {
       setBodySummaryText('');
       setBodyFitFocus('');
       setBodyConsentChecked(false);
-      setSuccess('Consent-based body profile record saved.');
+      setBodySuccess('Consent-based body proportion record saved.');
     } catch (err) {
-      setError(err.message || 'Failed to save body analysis record.');
+      setBodyError(err.message || 'Failed to save body analysis record.');
     } finally {
       setSavingBody(false);
     }
   };
 
   const handleToggleConfirmBody = async (record) => {
-    setError('');
+    setBodyError('');
     try {
       const updated = await updateBodyAnalysis(record.id, {
         user_confirmed: !record.user_confirmed,
@@ -199,361 +252,605 @@ function StyleDNA() {
         prev.map((item) => (item.id === record.id ? updated : item))
       );
     } catch (err) {
-      setError(err.message || 'Failed to update confirmation status.');
+      setBodyError(err.message || 'Failed to update confirmation status.');
     }
   };
 
   const handleDeleteBody = async (analysisId) => {
-    setError('');
+    setBodyError('');
     try {
       await deleteBodyAnalysis(analysisId);
       setBodyAnalyses((prev) => prev.filter((item) => item.id !== analysisId));
-      setSuccess('Body analysis record deleted.');
+      setBodySuccess('Body proportion record deleted.');
     } catch (err) {
-      setError(err.message || 'Failed to delete body analysis record.');
+      setBodyError(err.message || 'Failed to delete body analysis record.');
     }
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Loader mode="section" message="Loading your Style DNA profile..." />
+      <div className="mx-auto w-full max-w-[1060px] space-y-6">
+        <Card surface="surface" padding="lg" bordered className="space-y-4">
+          <Loader
+            mode="section"
+            size="md"
+            message="Loading your Style DNA profile..."
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <Skeleton variant="text" lines={3} />
+            <Skeleton variant="card" className="h-44" />
+          </div>
+        </Card>
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Personal Identity
-          </p>
-          <h1 className="font-heading text-[length:var(--text-h2)] font-semibold text-[var(--color-text-primary)]">
-            Style DNA &amp; Aesthetics
-          </h1>
-          <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Define your everyday persona, color palette, fashion aesthetics, and optional
-            consent-based proportion notes.
-          </p>
-        </div>
-        <Badge variant="neutral" icon={<Sparkles size={13} />}>
-          {selectedAestheticIds.length} aesthetics selected
-        </Badge>
-      </div>
-
-      {error && (
-        <ErrorMessage
-          variant="error"
-          title="Could not complete request"
-          message={error}
-          onDismiss={() => setError('')}
-        />
-      )}
-      {success && (
-        <ErrorMessage
-          variant="success"
-          title="Saved"
-          message={success}
-          onDismiss={() => setSuccess('')}
-        />
-      )}
-
-      <form onSubmit={handleSaveStyleDna} className="space-y-6">
-        <Card>
-          <div className="mb-4 flex items-center gap-2">
-            <Palette size={18} className="text-[var(--color-primary)]" />
-            <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-              Persona &amp; Style Statement
-            </h2>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div>
-              <label
-                htmlFor="style-user-type"
-                className="mb-1.5 block text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]"
-              >
-                Lifestyle / Style Persona
-              </label>
-              <select
-                id="style-user-type"
-                value={userType}
-                onChange={(e) => setUserType(e.target.value)}
-                className="h-10 w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[length:var(--text-small)] text-[var(--color-text-primary)] focus:border-[var(--color-primary)] focus:outline-none"
-              >
-                <option value="">Select a lifestyle persona</option>
-                {USER_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="style-description"
-                className="mb-1.5 block text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]"
-              >
-                Style Description
-              </label>
-              <textarea
-                id="style-description"
-                rows={3}
-                value={styleDescription}
-                onChange={(e) => setStyleDescription(e.target.value)}
-                placeholder="e.g., Clean minimalist tailoring with breathable fabrics and neutral tones."
-                className="w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)] text-[var(--color-text-primary)] focus:border-[var(--color-primary)] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="mt-5">
-            <p className="mb-2 text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
-              Preferred Color Palette ({preferredColors.length})
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {Array.from(new Set([...SUGGESTED_COLORS, ...preferredColors])).map(
-                (color) => {
-                  const selected = preferredColors.some(
-                    (c) => c.toLowerCase() === color.toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => toggleColor(color)}
-                      className={[
-                        'inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-3 py-1.5 text-[length:var(--text-caption)] font-medium transition-colors',
-                        selected
-                          ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-text-on-primary)]'
-                          : 'border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-accent)]',
-                      ].join(' ')}
-                    >
-                      {selected && <Check size={12} />}
-                      <span>{color}</span>
-                    </button>
-                  );
-                }
-              )}
-            </div>
-
-            <div className="mt-3 flex max-w-sm gap-2">
-              <Input
-                id="custom-color-input"
-                placeholder="Add custom color (e.g., Camel)"
-                value={customColor}
-                onChange={(e) => setCustomColor(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleAddCustomColor(e);
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleAddCustomColor}
-                leftIcon={<Plus size={15} />}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-            Fashion Aesthetics
-          </h2>
-          <p className="mt-1 text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Choose the aesthetics that guide outfit recommendations and assistant advice.
-          </p>
-
-          {aestheticsCatalog.length === 0 ? (
-            <div className="mt-4">
-              <EmptyState
-                title="No aesthetics catalog loaded"
-                description="No aesthetic presets were returned by the backend catalog."
-              />
-            </div>
-          ) : (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {aestheticsCatalog.map((aesthetic) => {
-                const active = selectedAestheticIds.includes(aesthetic.id);
-                return (
-                  <button
-                    key={aesthetic.id}
-                    type="button"
-                    onClick={() => toggleAesthetic(aesthetic.id)}
-                    className={[
-                      'flex flex-col items-start rounded-[var(--radius-card)] border p-4 text-left transition-all',
-                      active
-                        ? 'border-[var(--color-primary)] bg-[var(--color-primary)]/8 ring-1 ring-[var(--color-primary)]'
-                        : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]',
-                    ].join(' ')}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--color-text-primary)]">
-                        {aesthetic.name}
-                      </span>
-                      {active && (
-                        <Badge variant="primary" size="sm">
-                          Selected
-                        </Badge>
-                      )}
-                    </div>
-                    {aesthetic.description && (
-                      <p className="mt-1.5 text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
-                        {aesthetic.description}
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="mt-5 flex justify-end">
-            <Button type="submit" loading={savingDna}>
-              Save Style DNA
+  if (loadError) {
+    return (
+      <div className="mx-auto w-full max-w-[820px] space-y-5">
+        <Card surface="surface" padding="lg" bordered className="space-y-5">
+          <ErrorMessage
+            variant="error"
+            title="Could not load your Style DNA"
+            message={loadError}
+          />
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              leftIcon={<RefreshCw size={16} />}
+              onClick={loadStyleDna}
+            >
+              Try again
             </Button>
           </div>
         </Card>
-      </form>
+      </div>
+    );
+  }
 
-      <Card>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={18} className="text-[var(--color-primary)]" />
-            <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-              Optional Proportion &amp; Body Analysis
-            </h2>
+  if (mode === 'quiz') {
+    return (
+      <StyleQuiz
+        initialProfile={profile}
+        initialStep={quizInitialStep}
+        onSaved={handleSavedProfile}
+        onExit={() => setMode('intro')}
+      />
+    );
+  }
+
+  const hasSavedProfile = Boolean(profile?.hasSavedProfile);
+  const isIncomplete = Boolean(profile?.isIncomplete);
+  const formattedUpdated = formatUpdatedAt(profile?.updatedAt);
+
+  const primaryCtaLabel = !hasSavedProfile
+    ? 'Begin Style DNA'
+    : isIncomplete
+      ? 'Continue questionnaire'
+      : 'Update Style DNA';
+
+  return (
+    <div className="mx-auto w-full max-w-[1100px] space-y-6 sm:space-y-8">
+      {saveSuccessNotice && saveSuccessNotice.placement !== 'profile' && (
+        <ErrorMessage
+          variant="success"
+          title={saveSuccessNotice.title}
+          message={saveSuccessNotice.message}
+          dismissible
+          onDismiss={() => setSaveSuccessNotice(null)}
+        />
+      )}
+
+      {/* A. Compact Editorial Introduction */}
+      <section aria-labelledby="style-dna-hero-heading">
+        <Card
+          surface="surface"
+          padding="none"
+          bordered
+          className="overflow-hidden p-5 sm:p-7 lg:p-8"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-6 lg:gap-8 items-center">
+            <div className="min-w-0 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+                  Personalization Studio
+                </span>
+                {hasSavedProfile ? (
+                  <Badge
+                    variant={isIncomplete ? 'warning' : 'success'}
+                    size="sm"
+                    icon={<CheckCircle2 size={12} />}
+                  >
+                    {isIncomplete
+                      ? 'Profile partially completed'
+                      : 'Saved profile active'}
+                  </Badge>
+                ) : (
+                  <Badge variant="neutral" size="sm">
+                    Not configured yet
+                  </Badge>
+                )}
+              </div>
+
+              <h1
+                id="style-dna-hero-heading"
+                className="font-heading text-[length:var(--text-h1)] leading-[var(--leading-heading)] text-[var(--color-text-primary)]"
+              >
+                Discover your Style DNA.
+              </h1>
+
+              <p className="max-w-[54ch] text-[length:var(--text-small)] sm:text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
+                Define your everyday wardrobe role, preferred colour harmony, and
+                styling direction so every future recommendation reflects how you
+                actually dress and feel best.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  rightIcon={<ArrowRight size={16} />}
+                  onClick={() => handleOpenQuiz(0)}
+                  className="w-full sm:w-auto"
+                >
+                  {primaryCtaLabel}
+                </Button>
+
+                {hasSavedProfile && (
+                  <a
+                    href="#saved-style-dna"
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-5 py-2.5 text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)] no-underline transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg)]"
+                  >
+                    <span>Review saved profile</span>
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Editorial Photography Pair */}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+              <div className="overflow-hidden rounded-[var(--radius-image)] border border-[var(--color-border)] bg-[var(--color-accent-subtle)] aspect-[4/5] max-h-[250px] lg:max-h-[280px]">
+                <img
+                  src="/images/landing/hero-minimalist.jpg"
+                  alt="Editorial beige trench coat layered over warm ivory essentials"
+                  className="h-full w-full object-cover object-top"
+                />
+              </div>
+              <div className="overflow-hidden rounded-[var(--radius-image)] border border-[var(--color-border)] bg-[var(--color-accent-subtle)] aspect-[4/5] max-h-[250px] lg:max-h-[280px] sm:mt-4">
+                <img
+                  src="/images/landing/aesthetic-smart-casual.jpg"
+                  alt="Polished smart-casual olive jacket and linen neutral trousers"
+                  className="h-full w-full object-cover object-top"
+                />
+              </div>
+            </div>
           </div>
-          <Badge variant={bodySupported ? 'info' : 'warning'}>
-            {bodySupported ? 'Consent-Gated' : 'Production Backend Only'}
-          </Badge>
-        </div>
+        </Card>
+      </section>
 
-        {!bodySupported ? (
+      {/* C. Saved Style DNA Profile State or Clean Empty State */}
+      <section
+        ref={activeProfileRef}
+        id="saved-style-dna"
+        aria-labelledby="saved-style-dna-heading"
+        className="scroll-mt-[80px] md:scroll-mt-[92px] space-y-4"
+      >
+        {saveSuccessNotice && saveSuccessNotice.placement === 'profile' && (
           <ErrorMessage
-            variant="info"
-            title="Available on production backend"
-            message="Standalone mock mode does not store body analysis records. Switch to the FastAPI production backend to manage consent-gated proportion profiles."
+            variant="success"
+            title={saveSuccessNotice.title}
+            message={saveSuccessNotice.message}
+            dismissible
+            onDismiss={() => setSaveSuccessNotice(null)}
           />
-        ) : (
-          <div className="space-y-5">
-            <form onSubmit={handleCreateBodyAnalysis} className="grid gap-4 md:grid-cols-2">
-              <Input
-                id="body-fit-focus"
-                label="Proportion / Silhouette Note"
-                placeholder="e.g., High-waisted trousers elongate legs"
-                value={bodyFitFocus}
-                onChange={(e) => setBodyFitFocus(e.target.value)}
-              />
-              <Input
-                id="body-image-url"
-                label="Authorized Image URL (Optional)"
-                placeholder="https://res.cloudinary.com/..."
-                value={bodyImageUrl}
-                onChange={(e) => setBodyImageUrl(e.target.value)}
-                helperText="Requires explicit consent checkbox below."
-              />
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="body-analysis-desc"
-                  className="mb-1.5 block text-[length:var(--text-small)] font-medium"
+        )}
+        {hasSavedProfile ? (
+          <Card
+            surface="surface"
+            padding="none"
+            bordered
+            className="p-5 sm:p-6 lg:p-7 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--color-border)] pb-4">
+              <div className="space-y-1">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)]">
+                  Your Saved Foundation
+                </p>
+                <h2
+                  id="saved-style-dna-heading"
+                  className="font-heading text-[length:var(--text-h2)] leading-[var(--leading-heading)] text-[var(--color-text-primary)]"
                 >
-                  Styling &amp; Proportion Notes
-                </label>
-                <textarea
-                  id="body-analysis-desc"
-                  rows={2}
-                  value={bodySummaryText}
-                  onChange={(e) => setBodySummaryText(e.target.value)}
-                  placeholder="Optional fit guidance you approve for your personal stylist context."
-                  className="w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)]"
-                />
+                  Active Style Profile
+                </h2>
               </div>
-              <div className="flex items-center gap-2 md:col-span-2">
-                <input
-                  id="body-consent-checkbox"
-                  type="checkbox"
-                  checked={bodyConsentChecked}
-                  onChange={(e) => setBodyConsentChecked(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--color-primary)]"
-                />
-                <label
-                  htmlFor="body-consent-checkbox"
-                  className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]"
+
+              <div className="flex flex-wrap items-center gap-3">
+                {formattedUpdated && (
+                  <span className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
+                    Last updated {formattedUpdated}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Edit3 size={15} />}
+                  onClick={() => handleOpenQuiz(0)}
                 >
-                  I explicitly consent to saving this proportion note for my private styling
-                  context and confirm its accuracy.
-                </label>
-              </div>
-              <div className="md:col-span-2 flex justify-end">
-                <Button type="submit" variant="secondary" loading={savingBody}>
-                  Add Proportion Record
+                  Edit answers
                 </Button>
               </div>
-            </form>
+            </div>
 
-            {bodyAnalyses.length === 0 ? (
-              <EmptyState
-                title="No body proportion records"
-                description="Proportion profiles are strictly optional and only created with your confirmation."
+            {isIncomplete && (
+              <ErrorMessage
+                variant="info"
+                title="Add remaining details when ready"
+                message="Some optional sections—such as preferred colours or styling description—are still empty. You can add them anytime to sharpen future recommendations."
               />
-            ) : (
-              <div className="space-y-2.5">
-                {bodyAnalyses.map((record) => (
-                  <div
-                    key={record.id}
-                    className="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-border)] p-3.5 sm:flex-row sm:items-center"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={record.user_confirmed ? 'success' : 'warning'}>
-                          {record.user_confirmed ? 'User Confirmed' : 'Unconfirmed'}
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1.5">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Fashion Identity
+                </p>
+                <p className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)] break-words">
+                  {profile.userType || 'Not set yet'}
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2 md:col-span-2">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Preferred Colours
+                </p>
+                {profile.preferredColors.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {profile.preferredColors.map((color) => {
+                      const hex = getSwatchHex(color);
+                      return (
+                        <span
+                          key={color}
+                          className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]"
+                        >
+                          {hex && (
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: hex }}
+                              className="h-3.5 w-3.5 rounded-full border border-[var(--color-border-strong)]"
+                            />
+                          )}
+                          <span>{formatColorDisplayLabel(color)}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                    No colour swatches saved yet.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-1.5">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Styling Direction
+                </p>
+                <p className="text-[length:var(--text-small)] sm:text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--color-text-primary)] break-words">
+                  {profile.styleDescription ||
+                    'No custom styling direction saved yet.'}
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                      Fashion Aesthetics
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Compass size={14} />}
+                      onClick={() => navigate(ROUTES.STYLE_DNA_AESTHETICS)}
+                    >
+                      {profile.aesthetics.length > 0
+                        ? 'Edit Aesthetics'
+                        : 'Explore Fashion Aesthetics'}
+                    </Button>
+                  </div>
+                  {profile.aesthetics.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {profile.aesthetics.map((aes) => (
+                        <Badge key={aes.id} variant="primary" size="sm">
+                          {aes.name}
                         </Badge>
-                        {record.proportion_summary?.silhouette_focus && (
-                          <span className="text-[length:var(--text-small)] font-medium">
-                            {record.proportion_summary.silhouette_focus}
-                          </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                      No fashion aesthetics selected yet. Explore curated styles to
+                      discover looks that fit you.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+        ) : (
+          <EmptyState
+            icon={<Fingerprint size={22} />}
+            title="No Style DNA saved yet"
+            description="Complete the short interactive questionnaire to record your wardrobe identity, colour palette, and styling direction, or browse our visual fashion aesthetics gallery."
+            primaryAction={{
+              label: 'Start questionnaire',
+              onClick: () => handleOpenQuiz(0),
+            }}
+            secondaryAction={{
+              label: 'Explore Fashion Aesthetics',
+              icon: <Compass size={16} />,
+              onClick: () => navigate(ROUTES.STYLE_DNA_AESTHETICS),
+            }}
+          />
+        )}
+      </section>
+
+      {/* B. Compact Editorial Personalization Overview */}
+      <section aria-labelledby="personalization-overview-heading">
+        <Card
+          surface="surface"
+          padding="none"
+          bordered
+          className="overflow-hidden p-5 sm:p-6 lg:p-8"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-6 lg:gap-8 items-start">
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)]">
+                  How Style DNA Works
+                </p>
+                <h2
+                  id="personalization-overview-heading"
+                  className="font-heading text-[length:var(--text-h2)] leading-[var(--leading-heading)] text-[var(--color-text-primary)]"
+                >
+                  Built step by step around you.
+                </h2>
+                <p className="text-[length:var(--text-small)] leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
+                  Each layer adds sharper context to your wardrobe without
+                  overwhelming forms.
+                </p>
+              </div>
+
+              <div className="hidden lg:block overflow-hidden rounded-[var(--radius-image)] border border-[var(--color-border)] bg-[var(--color-accent-subtle)] aspect-[4/3]">
+                <img
+                  src="/images/landing/hero-casual.jpg"
+                  alt="Warm beige linen layers and refined casual wardrobe tailoring"
+                  className="h-full w-full object-cover object-top"
+                />
+              </div>
+            </div>
+
+            <ol className="divide-y divide-[var(--color-border)] border-t border-b border-[var(--color-border)] list-none m-0 p-0">
+              {PERSONALIZATION_PILLARS.map((pillar, index) => {
+                const PillarIcon = pillar.icon;
+                const isNow = pillar.status === 'Available';
+
+                return (
+                  <li
+                    key={pillar.key}
+                    className="flex items-start gap-3.5 py-3.5 first:pt-3.5 last:pb-3.5"
+                  >
+                    <span className="mt-0.5 font-heading text-[length:var(--text-h4)] leading-none text-[var(--color-primary)] shrink-0 w-6">
+                      0{index + 1}
+                    </span>
+
+                    <span
+                      aria-hidden="true"
+                      className={[
+                        'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-btn)]',
+                        isNow
+                          ? 'bg-[var(--color-accent)] text-[var(--color-text-on-accent)]'
+                          : 'bg-[var(--color-bg)] text-[var(--color-text-secondary)]',
+                      ].join(' ')}
+                    >
+                      <PillarIcon size={17} />
+                    </span>
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)] leading-snug">
+                          {pillar.title}
+                        </h3>
+                        <Badge
+                          variant={isNow ? 'primary' : 'neutral'}
+                          size="sm"
+                        >
+                          {pillar.status}
+                        </Badge>
+                      </div>
+                      <p className="text-[length:var(--text-small)] leading-[var(--leading-tight)] text-[var(--color-text-secondary)]">
+                        {pillar.description}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </Card>
+      </section>
+
+      {/* D. Optional Consent-Based Proportion & Body Analysis (Production Backend) */}
+      <section aria-labelledby="body-analysis-heading">
+        <Card surface="surface" padding="md" bordered className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={18} className="text-[var(--color-primary)]" />
+              <h2
+                id="body-analysis-heading"
+                className="font-heading text-[length:var(--text-h3)] font-semibold"
+              >
+                Optional Proportion &amp; Body Analysis
+              </h2>
+            </div>
+            <Badge variant={bodySupported ? 'info' : 'warning'}>
+              {bodySupported ? 'Consent-Gated' : 'Production Backend Only'}
+            </Badge>
+          </div>
+
+          {bodyError && (
+            <ErrorMessage
+              variant="error"
+              title="Body proportion action failed"
+              message={bodyError}
+              dismissible
+              onDismiss={() => setBodyError('')}
+            />
+          )}
+          {bodySuccess && (
+            <ErrorMessage
+              variant="success"
+              title="Saved"
+              message={bodySuccess}
+              dismissible
+              onDismiss={() => setBodySuccess('')}
+            />
+          )}
+
+          {!bodySupported ? (
+            <ErrorMessage
+              variant="info"
+              title="Available on production backend"
+              message="Standalone mock mode does not store body analysis records. Connect to the FastAPI production backend to manage consent-gated proportion profiles."
+            />
+          ) : bodyLoading ? (
+            <Loader mode="inline" message="Loading proportion records..." />
+          ) : (
+            <div className="space-y-5">
+              <form
+                onSubmit={handleCreateBodyAnalysis}
+                className="grid gap-4 md:grid-cols-2"
+              >
+                <Input
+                  id="body-fit-focus"
+                  label="Proportion / Silhouette Note"
+                  placeholder="e.g., High-waisted trousers elongate legs"
+                  value={bodyFitFocus}
+                  onChange={(e) => setBodyFitFocus(e.target.value)}
+                />
+                <Input
+                  id="body-image-url"
+                  label="Authorized Image URL (Optional)"
+                  placeholder="https://res.cloudinary.com/..."
+                  value={bodyImageUrl}
+                  onChange={(e) => setBodyImageUrl(e.target.value)}
+                  helperText="Requires explicit consent confirmation below."
+                />
+                <div className="md:col-span-2">
+                  <label
+                    htmlFor="body-analysis-desc"
+                    className="mb-1.5 block text-[length:var(--text-small)] font-medium"
+                  >
+                    Styling &amp; Proportion Notes
+                  </label>
+                  <textarea
+                    id="body-analysis-desc"
+                    rows={2}
+                    value={bodySummaryText}
+                    onChange={(e) => setBodySummaryText(e.target.value)}
+                    placeholder="Optional fit guidance you approve for your personal stylist context."
+                    className="w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)]"
+                  />
+                </div>
+                <div className="flex items-center gap-2 md:col-span-2">
+                  <input
+                    id="body-consent-checkbox"
+                    type="checkbox"
+                    checked={bodyConsentChecked}
+                    onChange={(e) => setBodyConsentChecked(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--color-primary)]"
+                  />
+                  <label
+                    htmlFor="body-consent-checkbox"
+                    className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]"
+                  >
+                    I explicitly consent to saving this proportion note for my
+                    private styling context and confirm its accuracy.
+                  </label>
+                </div>
+                <div className="md:col-span-2 flex justify-end">
+                  <Button type="submit" variant="secondary" loading={savingBody}>
+                    Add Proportion Record
+                  </Button>
+                </div>
+              </form>
+
+              {bodyAnalyses.length === 0 ? (
+                <EmptyState
+                  title="No body proportion records"
+                  description="Proportion profiles are strictly optional and only created with your confirmation."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {bodyAnalyses.map((record) => (
+                    <div
+                      key={record.id}
+                      className="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-border)] p-3.5 sm:flex-row sm:items-center"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant={record.user_confirmed ? 'success' : 'warning'}
+                          >
+                            {record.user_confirmed
+                              ? 'User Confirmed'
+                              : 'Unconfirmed'}
+                          </Badge>
+                          {record.proportion_summary?.silhouette_focus && (
+                            <span className="text-[length:var(--text-small)] font-medium">
+                              {record.proportion_summary.silhouette_focus}
+                            </span>
+                          )}
+                        </div>
+                        {record.analysis_description && (
+                          <p className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
+                            {record.analysis_description}
+                          </p>
                         )}
                       </div>
-                      {record.analysis_description && (
-                        <p className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
-                          {record.analysis_description}
-                        </p>
-                      )}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleToggleConfirmBody(record)}
+                        >
+                          {record.user_confirmed ? 'Mark Unconfirmed' : 'Confirm'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDeleteBody(record.id)}
+                          leftIcon={<Trash2 size={14} />}
+                        >
+                          Delete
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleToggleConfirmBody(record)}
-                      >
-                        {record.user_confirmed ? 'Mark Unconfirmed' : 'Confirm'}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteBody(record.id)}
-                        leftIcon={<Trash2 size={14} />}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </Card>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+      </section>
     </div>
   );
 }

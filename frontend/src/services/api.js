@@ -54,20 +54,38 @@ export function registerUnauthorizedHandler(handler) {
   };
 }
 
-export function extractApiError(error, fallbackMessage = 'Request failed. Please try again.') {
+/**
+ * Compatibility alias used by auth lifecycle components.
+ */
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+const SKIP_EXPIRED_HANDLER_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/logout',
+  '/auth/profile',
+  '/auth/me',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/users/me',
+];
+
+export function extractApiError(
+  error,
+  fallbackMessage = 'Request failed. Please try again.'
+) {
   if (!error) return fallbackMessage;
   if (error.isMockError && error.message) return error.message;
 
   const data = error.response?.data;
-  const validationMsg = Array.isArray(data?.errors) && data.errors[0]?.msg
-    ? data.errors[0].msg
-    : '';
+  const validationMsg =
+    Array.isArray(data?.errors) && data.errors[0]?.msg
+      ? String(data.errors[0].msg).replace(/^Value error,\s*/i, '').trim()
+      : '';
   const serverMessage =
-    data?.detail ||
-    validationMsg ||
-    data?.message ||
-    data?.error ||
-    '';
+    data?.detail || validationMsg || data?.message || data?.error || '';
 
   if (serverMessage) return String(serverMessage);
   if (error.code === 'ERR_NETWORK' || !error.response) {
@@ -99,15 +117,19 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    const status = error.response?.status;
-    const reqUrl = String(error.config?.url || '');
-    const isCredentialAttempt =
-      reqUrl.includes('/auth/login') || reqUrl.includes('/auth/register');
+    const status = error?.response?.status;
+    const requestUrl = String(error?.config?.url || '');
+    const isAuthLifecycleRoute = SKIP_EXPIRED_HANDLER_PATHS.some((path) =>
+      requestUrl.includes(path)
+    );
 
-    if (!isMockApiMode() && status === 401 && !isCredentialAttempt) {
-      clearStoredAccessToken();
-      unauthorizedHandler?.();
+    if (status === 401 && !isAuthLifecycleRoute) {
+      if (!isMockApiMode()) {
+        clearStoredAccessToken();
+      }
+      unauthorizedHandler?.(error);
     }
+
     return Promise.reject(error);
   }
 );
