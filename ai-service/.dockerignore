@@ -34,3 +34,13 @@ logs/
 .gitignore
 .DS_Store
 Thumbs.db
+
+# Local training and experiment artifacts
+experiments/
+notebooks/
+mlruns/
+mlartifacts/
+*.pt
+*.pth
+*.bin
+*.ckpt

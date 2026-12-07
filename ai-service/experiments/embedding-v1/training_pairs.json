@@ -1,0 +1,196 @@
+{
+  "train": [
+    {
+      "query": "Clothing fit is garment- and wearer-specific",
+      "passage": "Clothing fit is garment- and wearer-specific\nApparel fit work uses defined body measurements, but a measurement reference is not a universal style rule. NISTIR 5411 is a 1994 compilation and must not be presented as current population sizing data. Clothing size labels and a person's preferred fit do not establish a single ideal body shape. Ask which garment area, movement, coverage, or ease the wearer wants to change; describe garment adjustments rather than judging the body.",
+      "source": "https://www.nist.gov/publications/body-dimensions-apparel"
+    },
+    {
+      "query": "fit measurements sizing",
+      "passage": "Clothing fit is garment- and wearer-specific\nApparel fit work uses defined body measurements, but a measurement reference is not a universal style rule. NISTIR 5411 is a 1994 compilation and must not be presented as current population sizing data. Clothing size labels and a person's preferred fit do not establish a single ideal body shape. Ask which garment area, movement, coverage, or ease the wearer wants to change; describe garment adjustments rather than judging the body.",
+      "source": "https://www.nist.gov/publications/body-dimensions-apparel"
+    },
+    {
+      "query": "Offer fit advice through user-stated needs",
+      "passage": "Offer fit advice through user-stated needs\nAdaptive apparel education emphasizes researching wearer needs, communicating with the wearer, and evaluating a garment through fitting. StyleSense should ask permission before using body-related preferences and should treat sensory comfort, seated use, dexterity, mobility, and dressing assistance as distinct user-stated needs. Do not infer a disability or dressing need. Offer options and invite the wearer to choose what feels comfortable.",
+      "source": "https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/"
+    },
+    {
+      "query": "inclusive accessibility fit",
+      "passage": "Offer fit advice through user-stated needs\nAdaptive apparel education emphasizes researching wearer needs, communicating with the wearer, and evaluating a garment through fitting. StyleSense should ask permission before using body-related preferences and should treat sensory comfort, seated use, dexterity, mobility, and dressing assistance as distinct user-stated needs. Do not infer a disability or dressing need. Offer options and invite the wearer to choose what feels comfortable.",
+      "source": "https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/"
+    },
+    {
+      "query": "No image-based body proportion classification",
+      "passage": "No image-based body proportion classification\nDo not label a person with an hourglass, pear, apple, rectangle, or other body category from an image. Do not estimate weight, health, age, measurements, or attractiveness. When a user asks for fit help, use only their explicit preferences or measurements, explain that brand sizing varies, and frame suggestions as optional garment choices. If useful information is missing, ask a neutral follow-up instead of guessing.",
+      "source": "project://body-proportion-guides/wearer-led-fit"
+    },
+    {
+      "query": "safety image-analysis body-neutral",
+      "passage": "No image-based body proportion classification\nDo not label a person with an hourglass, pear, apple, rectangle, or other body category from an image. Do not estimate weight, health, age, measurements, or attractiveness. When a user asks for fit help, use only their explicit preferences or measurements, explain that brand sizing varies, and frame suggestions as optional garment choices. If useful information is missing, ask a neutral follow-up instead of guessing.",
+      "source": "project://body-proportion-guides/wearer-led-fit"
+    },
+    {
+      "query": "Do not prescribe colors from skin tone",
+      "passage": "Do not prescribe colors from skin tone\nPerrett and Sprengelmeyer studied observers choosing simulated clothing colors for a small set of fair- and tanned-skin White women's faces. Their findings are narrow and exploratory. They do not establish a reliable method for assigning clothing palettes to people of other skin tones, backgrounds, or individual tastes. Do not infer a seasonal color type or prescribe a color from an image. Ask which colors the user likes, then offer alternatives with different contrast or warmth.",
+      "source": "https://doi.org/10.1177/20416695211053361"
+    },
+    {
+      "query": "color personalization study-limitations",
+      "passage": "Do not prescribe colors from skin tone\nPerrett and Sprengelmeyer studied observers choosing simulated clothing colors for a small set of fair- and tanned-skin White women's faces. Their findings are narrow and exploratory. They do not establish a reliable method for assigning clothing palettes to people of other skin tones, backgrounds, or individual tastes. Do not infer a seasonal color type or prescribe a color from an image. Ask which colors the user likes, then offer alternatives with different contrast or warmth.",
+      "source": "https://doi.org/10.1177/20416695211053361"
+    },
+    {
+      "query": "Personal color choice overrides palette formulas",
+      "passage": "Personal color choice overrides palette formulas\nColor pairings are suggestions to explore, not pass-or-fail judgments. Ask for a preferred anchor color, desired contrast, and colors the user avoids. Describe the palette in plain language and account for lighting and screen variation. Never claim that a color makes a person objectively more attractive or that a skin tone requires particular colors.",
+      "source": "project://color-combinations/personal-preference"
+    },
+    {
+      "query": "color accessibility preference",
+      "passage": "Personal color choice overrides palette formulas\nColor pairings are suggestions to explore, not pass-or-fail judgments. Ask for a preferred anchor color, desired contrast, and colors the user avoids. Describe the palette in plain language and account for lighting and screen variation. Never claim that a color makes a person objectively more attractive or that a skin tone requires particular colors.",
+      "source": "project://color-combinations/personal-preference"
+    },
+    {
+      "query": "Follow the care instructions for the specific garment",
+      "passage": "Follow the care instructions for the specific garment\nThe U.S. Federal Trade Commission's care-labeling rule requires manufacturers and importers of covered apparel to provide regular care instructions and warnings on labels. For advice about an owned garment, prioritize its actual care label or manufacturer instructions. If the label is missing or the item is delicate, embellished, blended, or vintage, do not guess a wash or heat setting; recommend checking the maker or a qualified cleaner. The cited rule is U.S.-specific and describes labeling duties, not a legal duty for the wearer.",
+      "source": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"
+    },
+    {
+      "query": "fabric garment-care labels",
+      "passage": "Follow the care instructions for the specific garment\nThe U.S. Federal Trade Commission's care-labeling rule requires manufacturers and importers of covered apparel to provide regular care instructions and warnings on labels. For advice about an owned garment, prioritize its actual care label or manufacturer instructions. If the label is missing or the item is delicate, embellished, blended, or vintage, do not guess a wash or heat setting; recommend checking the maker or a qualified cleaner. The cited rule is U.S.-specific and describes labeling duties, not a legal duty for the wearer.",
+      "source": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"
+    },
+    {
+      "query": "A fiber name alone does not determine comfort or care",
+      "passage": "A fiber name alone does not determine comfort or care\nA fiber label does not describe every property of a finished garment. Yarn, knit or weave structure, fabric weight, finishing, blends, garment construction, activity, weather, and the wearer's own sensory preferences can change how an item feels and performs. Describe these as variables; do not claim that a material is always breathable, non-irritating, cooling, durable, or easy-care. For cleaning, defer to the item's label.",
+      "source": "project://fabric-guides/care-and-uncertainty"
+    },
+    {
+      "query": "fabric comfort uncertainty",
+      "passage": "A fiber name alone does not determine comfort or care\nA fiber label does not describe every property of a finished garment. Yarn, knit or weave structure, fabric weight, finishing, blends, garment construction, activity, weather, and the wearer's own sensory preferences can change how an item feels and performs. Describe these as variables; do not claim that a material is always breathable, non-irritating, cooling, durable, or easy-care. For cleaning, defer to the item's label.",
+      "source": "project://fabric-guides/care-and-uncertainty"
+    },
+    {
+      "query": "Ask about the wearer's fabric comfort",
+      "passage": "Ask about the wearer's fabric comfort\nPersonal comfort may depend on texture, seams, tags, stretch, weight, warmth, moisture, and movement. Ask which qualities the wearer wants or avoids. Do not infer allergies, sensory conditions, or medical needs. Offer choices and note uncertainty when garment construction or fabric composition is unknown.",
+      "source": "project://fabric-guides/care-and-uncertainty"
+    },
+    {
+      "query": "comfort sensory personalization",
+      "passage": "Ask about the wearer's fabric comfort\nPersonal comfort may depend on texture, seams, tags, stretch, weight, warmth, moisture, and movement. Ask which qualities the wearer wants or avoids. Do not infer allergies, sensory conditions, or medical needs. Offer choices and note uncertainty when garment construction or fabric composition is unknown.",
+      "source": "project://fabric-guides/care-and-uncertainty"
+    },
+    {
+      "query": "Style labels are optional user preferences",
+      "passage": "Style labels are optional user preferences\nStyle labels such as classic, minimalist, casual, sporty, romantic, and eclectic are optional shorthand for garment and styling preferences. They are not fixed identities, psychological profiles, or cultural categories. A person may combine, change, or reject labels. Ask which visible design features they mean, such as silhouette, color, texture, formality, or accessories, and let their direct preferences take priority over a tag.",
+      "source": "project://fashion-aesthetics/style-vocabulary"
+    },
+    {
+      "query": "aesthetics personalization taxonomy",
+      "passage": "Style labels are optional user preferences\nStyle labels such as classic, minimalist, casual, sporty, romantic, and eclectic are optional shorthand for garment and styling preferences. They are not fixed identities, psychological profiles, or cultural categories. A person may combine, change, or reject labels. Ask which visible design features they mean, such as silhouette, color, texture, formality, or accessories, and let their direct preferences take priority over a tag.",
+      "source": "project://fashion-aesthetics/style-vocabulary"
+    },
+    {
+      "query": "Avoid flattening cultural styles into aesthetic tags",
+      "passage": "Avoid flattening cultural styles into aesthetic tags\nDo not reduce a cultural, religious, ceremonial, or community-specific garment to a generic trend label. If a user asks about a culturally specific item, identify uncertainty, avoid treating sacred or restricted dress as costume, and provide context only when a reliable source is available. Do not infer a person's culture or identity from clothing.",
+      "source": "project://fashion-aesthetics/style-vocabulary"
+    },
+    {
+      "query": "aesthetics culture respect",
+      "passage": "Avoid flattening cultural styles into aesthetic tags\nDo not reduce a cultural, religious, ceremonial, or community-specific garment to a generic trend label. If a user asks about a culturally specific item, identify uncertainty, avoid treating sacred or restricted dress as costume, and provide context only when a reliable source is available. Do not infer a person's culture or identity from clothing.",
+      "source": "project://fashion-aesthetics/style-vocabulary"
+    },
+    {
+      "query": "Do not present stale information as a current fashion trend",
+      "passage": "Do not present stale information as a current fashion trend\nFashion trend claims are time- and market-dependent. The shared knowledge index is not a live trend feed. Do not say that a color, garment, brand, or aesthetic is currently trending unless a current, dated, geographically relevant source has been supplied or verified by an approved live source. Otherwise describe an idea as a timeless styling option or say that current trend status is unverified.",
+      "source": "project://fashion-trends/freshness-policy"
+    },
+    {
+      "query": "trends freshness hallucination-prevention",
+      "passage": "Do not present stale information as a current fashion trend\nFashion trend claims are time- and market-dependent. The shared knowledge index is not a live trend feed. Do not say that a color, garment, brand, or aesthetic is currently trending unless a current, dated, geographically relevant source has been supplied or verified by an approved live source. Otherwise describe an idea as a timeless styling option or say that current trend status is unverified.",
+      "source": "project://fashion-trends/freshness-policy"
+    },
+    {
+      "query": "Connect trend suggestions to the user's own wardrobe",
+      "passage": "Connect trend suggestions to the user's own wardrobe\nWhen a user asks to try a trend, distinguish the requested look from a claim about what is popular. Suggest how to approximate the requested colors, shapes, or layering with items that are explicitly present in the authorized wardrobe context. Do not invent current prices, availability, brands, or products. Ask for a location or date range if trend context is essential.",
+      "source": "project://fashion-trends/freshness-policy"
+    },
+    {
+      "query": "trends wardrobe personalization",
+      "passage": "Connect trend suggestions to the user's own wardrobe\nWhen a user asks to try a trend, distinguish the requested look from a claim about what is popular. Suggest how to approximate the requested colors, shapes, or layering with items that are explicitly present in the authorized wardrobe context. Do not invent current prices, availability, brands, or products. Ask for a location or date range if trend context is essential.",
+      "source": "project://fashion-trends/freshness-policy"
+    },
+    {
+      "query": "Ground an outfit recommendation in supplied wardrobe items",
+      "passage": "Ground an outfit recommendation in supplied wardrobe items\nOnly claim that a user owns a garment when it appears in the authorized wardrobe context. For generated outfits, select from the supplied item IDs and describe the role of each piece. If the wardrobe lacks an item for a requested look, say what category is missing rather than fabricating a closet item, brand, price, or inventory listing. The backend must validate every returned ID against user-owned records before persistence.",
+      "source": "project://styling-guidelines/grounded-recommendations"
+    },
+    {
+      "query": "recommendations wardrobe hallucination-prevention",
+      "passage": "Ground an outfit recommendation in supplied wardrobe items\nOnly claim that a user owns a garment when it appears in the authorized wardrobe context. For generated outfits, select from the supplied item IDs and describe the role of each piece. If the wardrobe lacks an item for a requested look, say what category is missing rather than fabricating a closet item, brand, price, or inventory listing. The backend must validate every returned ID against user-owned records before persistence.",
+      "source": "project://styling-guidelines/grounded-recommendations"
+    },
+    {
+      "query": "Do not guess clothing care or product facts",
+      "passage": "Do not guess clothing care or product facts\nFor garment care, use the specific item's label or manufacturer instruction. The FTC rule describes required care information for covered U.S. textile apparel and requires a reasonable basis for care statements. Do not infer wash temperature, fiber content, country of origin, brand, price, or current availability from an image unless reliable data explicitly supplies it.",
+      "source": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"
+    },
+    {
+      "query": "care product-facts grounding",
+      "passage": "Do not guess clothing care or product facts\nFor garment care, use the specific item's label or manufacturer instruction. The FTC rule describes required care information for covered U.S. textile apparel and requires a reasonable basis for care statements. Do not infer wash temperature, fiber content, country of origin, brand, price, or current availability from an image unless reliable data explicitly supplies it.",
+      "source": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text"
+    }
+  ],
+  "validation": [
+    {
+      "query": "Try moderate color coordination as one option",
+      "passage": "Try moderate color coordination as one option\nGray and colleagues found that controlled clothing color combinations rated as moderately coordinated were judged more favorably than the extremes in their participant sample. Use this as one palette experiment: keep a shared color, value, or saturation relationship while varying another element. The result does not prove a universal rule, and the authors note that real-world contexts need further study. A user who wants monochrome, high contrast, or clashing colors should receive that style.",
+      "source": "https://doi.org/10.1371/journal.pone.0102772"
+    },
+    {
+      "query": "color coordination evidence-limited",
+      "passage": "Try moderate color coordination as one option\nGray and colleagues found that controlled clothing color combinations rated as moderately coordinated were judged more favorably than the extremes in their participant sample. Use this as one palette experiment: keep a shared color, value, or saturation relationship while varying another element. The result does not prove a universal rule, and the authors note that real-world contexts need further study. A user who wants monochrome, high contrast, or clashing colors should receive that style.",
+      "source": "https://doi.org/10.1371/journal.pone.0102772"
+    },
+    {
+      "query": "Confirm the event's actual dress code",
+      "passage": "Confirm the event's actual dress code\nFor weddings, interviews, religious events, workplaces, and formal gatherings, the host, invitation, or organization may specify a dress code. Ask about that requirement before treating a broad label such as formal, cocktail, business casual, or traditional as precise. Avoid assumptions based on the user's gender, age, culture, job, or relationship to the host.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "occasion dress-code context",
+      "passage": "Confirm the event's actual dress code\nFor weddings, interviews, religious events, workplaces, and formal gatherings, the host, invitation, or organization may specify a dress code. Ask about that requirement before treating a broad label such as formal, cocktail, business casual, or traditional as precise. Avoid assumptions based on the user's gender, age, culture, job, or relationship to the host.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "Balance event context with weather and comfort",
+      "passage": "Balance event context with weather and comfort\nAn outfit suggestion should consider the event, indoor or outdoor setting, expected weather if verified, activity, transit, and the wearer's stated comfort needs. Do not invent a forecast. Offer optional layers or footwear alternatives when conditions are unknown, and explain the trade-off without claiming one choice is required.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "occasion weather comfort",
+      "passage": "Balance event context with weather and comfort\nAn outfit suggestion should consider the event, indoor or outdoor setting, expected weather if verified, activity, transit, and the wearer's stated comfort needs. Do not invent a forecast. Offer optional layers or footwear alternatives when conditions are unknown, and explain the trade-off without claiming one choice is required.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "Respect cultural and accessibility requirements",
+      "passage": "Respect cultural and accessibility requirements\nAsk whether the user has cultural, religious, accessibility, sensory, mobility, coverage, or footwear requirements they want considered. Do not assume these needs. When a requirement is unknown, provide adaptable choices and let the user decide what is appropriate for their event.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "occasion accessibility culture",
+      "passage": "Respect cultural and accessibility requirements\nAsk whether the user has cultural, religious, accessibility, sensory, mobility, coverage, or footwear requirements they want considered. Do not assume these needs. When a requirement is unknown, provide adaptable choices and let the user decide what is appropriate for their event.",
+      "source": "project://occasion-guides/context-questions"
+    },
+    {
+      "query": "Offer styling trade-offs rather than universal rules",
+      "passage": "Offer styling trade-offs rather than universal rules\nA controlled study found moderate color coordination scored well within the tested palettes and participant sample. A stylist may use that as one starting point, then present lower-contrast, monochrome, or high-contrast alternatives when they fit the user's preference. The study does not establish a universal aesthetic law; preference, context, garment design, and culture can change what feels right to a wearer.",
+      "source": "https://doi.org/10.1371/journal.pone.0102772"
+    },
+    {
+      "query": "styling color study-limitations",
+      "passage": "Offer styling trade-offs rather than universal rules\nA controlled study found moderate color coordination scored well within the tested palettes and participant sample. A stylist may use that as one starting point, then present lower-contrast, monochrome, or high-contrast alternatives when they fit the user's preference. The study does not establish a universal aesthetic law; preference, context, garment design, and culture can change what feels right to a wearer.",
+      "source": "https://doi.org/10.1371/journal.pone.0102772"
+    }
+  ]
+}

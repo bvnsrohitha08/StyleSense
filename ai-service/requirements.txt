@@ -1,7 +1,10 @@
-fastapi==0.165.1
+﻿fastapi==0.165.1
 faiss-cpu==1.16.1
 fastembed==0.9.1
 groq==1.7.0
 pydantic==2.14.4
 python-dotenv==1.2.4
 uvicorn[standard]==0.55.0
+
+# Monitoring
+prometheus-client==0.26.0

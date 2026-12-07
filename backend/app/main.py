@@ -1,3 +1,4 @@
+
 """StyleSense FastAPI application entry point and lifespan configuration."""
 
 from __future__ import annotations
@@ -8,13 +9,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-import app.db.model_registry  # noqa: F401 - register all 19 SQLAlchemy models on startup
+import app.db.model_registry  # noqa: F401
 from app.api.health import router as health_router
 from app.api.router import api_router
 from app.config import Settings, settings
 from app.database import engine
 from app.middleware.error_handlers import register_exception_handlers
 from app.utils.logger import configure_logging, get_logger
+from app.monitoring import setup_monitoring
 
 logger = get_logger(__name__)
 
@@ -30,7 +32,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         runtime_settings.app_env,
     )
     yield
-    logger.info("Shutting down %s; disposing database engine.", runtime_settings.app_name)
+    logger.info(
+        "Shutting down %s; disposing database engine.",
+        runtime_settings.app_name,
+    )
     engine.dispose()
 
 
@@ -65,7 +70,10 @@ def create_app(runtime_settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Referrer-Policy",
+            "strict-origin-when-cross-origin",
+        )
         response.headers.setdefault(
             "Permissions-Policy",
             "camera=(), microphone=(), geolocation=()",
@@ -79,7 +87,9 @@ def create_app(runtime_settings: Settings | None = None) -> FastAPI:
 
     # Configure CORS
     allowed_origins = [
-        origin for origin in active_settings.cors_origins if origin and origin != "*"
+        origin
+        for origin in active_settings.cors_origins
+        if origin and origin != "*"
     ]
 
     if allowed_origins:
@@ -97,6 +107,9 @@ def create_app(runtime_settings: Settings | None = None) -> FastAPI:
     # Register API routers
     application.include_router(health_router)
     application.include_router(api_router)
+
+    # Prometheus monitoring
+    setup_monitoring(application)
 
     return application
 
