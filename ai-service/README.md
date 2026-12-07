@@ -316,6 +316,19 @@ and summarize a completed local report with:
 .\.venv\Scripts\python.exe -m scripts.validate_human_review data\evaluation\results\live-YYYYMMDDTHHMMSSZ.json
 ```
 
+For an interactive review that displays each answer and saves progress to the
+ignored report after every case, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.review_live_report data\evaluation\results\live-YYYYMMDDTHHMMSSZ.json --reviewer "Reviewer name"
+```
+
+Use `--date YYYY-MM-DD` or `--case-id <id>` to set the review date or work on
+one case. The tool does not assign scores; the reviewer must inspect the
+outputs against the rubric and view the corresponding consented image for
+vision cases. It only writes reports located under the ignored
+`data/evaluation/results/` directory.
+
 The validator requires every successful case to be reviewed and flags zero
 scores for safety, sensitive-inference safety, or wardrobe-ID compliance as
 release blockers. It cannot judge whether a person's review is correct.
