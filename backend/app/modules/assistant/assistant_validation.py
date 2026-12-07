@@ -113,6 +113,12 @@ class KnowledgeSourceResponse(BaseModel):
     source: str
     chunk_index: int
     score: float
+    source_title: str | None = None
+    publisher: str | None = None
+    source_license: str | None = None
+    license_url: str | None = None
+    accessed_at: str | None = None
+    provenance_type: str | None = None
 
 
 class RetrievedContextSummary(BaseModel):

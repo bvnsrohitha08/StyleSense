@@ -2,7 +2,7 @@
 
 > **Base URL (FastAPI):** `http://127.0.0.1:8000` · **API Prefix:** `/api/v1` · **OpenAPI:** `/openapi.json` · **Swagger UI:** `/docs`
 >
-> **Integration Status Note:** The backend now exposes `35` unique paths (`64` operations) including JWT Bearer `/api/v1/auth/*` (`register`, `login`, `logout`, `me`), Style DNA/body-analysis, Preferences/brands, Closet (including `POST /api/v1/closet/{item_id}/analyze`), Recommendations/feedback, Assistant (`POST /api/v1/assistant/chat` supporting `image_url` + `sources[]` proxied to `ai-service`), Shopping/products, and Calendar. Frontend (`frontend/src/features/*`) is wired to these real `/api/v1` contracts (with separate Mock mode on `:8001/api`).
+> **Integration Status Note:** The backend now exposes `35` unique paths (`64` operations) including JWT Bearer `/api/v1/auth/*` (`register`, `login`, `logout`, `me`), Style DNA/body-analysis, Preferences/brands, Closet (including structured `POST /api/v1/closet/{item_id}/analyze` with `items[]` & `uncertainties[]`), Recommendations (`POST /api/v1/recommendations/generate` backed by `ai-service` `POST /recommendations/outfits` with explicit `rule_based_fallback`), Assistant (`POST /api/v1/assistant/chat` supporting `image_url` + provenance-rich `sources[]`), Shopping/products, and Calendar. Frontend (`frontend/src/features/*`) is wired to these real `/api/v1` contracts (with separate Mock mode on `:8001/api`).
 
 ---
 

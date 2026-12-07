@@ -21,6 +21,19 @@ class VisionAnalyzeRequest(BaseModel):
         return validate_image_reference(value)
 
 
+class VisionClothingItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category: str = Field(min_length=1, max_length=80)
+    visible_color: str = Field(default="", max_length=100)
+    pattern: str = Field(default="", max_length=100)
+    visible_details: str = Field(default="", max_length=300)
+
+
 class VisionAnalyzeResponse(BaseModel):
-    description: str
-    model: str
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    description: str = Field(min_length=1, max_length=2000)
+    items: list[VisionClothingItem] = Field(default_factory=list, max_length=20)
+    uncertainties: list[str] = Field(default_factory=list, max_length=10)
+    model: str = Field(min_length=1, max_length=100)

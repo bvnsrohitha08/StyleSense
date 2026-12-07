@@ -9,6 +9,7 @@ from app.db.exceptions import InvalidDataError
 from app.modules.closet.closet_validation import (
     ClosetItemVisionAnalyzeRequest,
     ClosetItemVisionAnalyzeResponse,
+    ClosetVisionClothingItem,
     ClothingItemMediaUpdate,
 )
 from app.modules.closet.models import ClothingItem
@@ -225,6 +226,16 @@ def analyze_user_closet_item_image(
     return ClosetItemVisionAnalyzeResponse(
         item_id=item_id,
         description=vision_res.description,
+        items=[
+            ClosetVisionClothingItem(
+                category=entry.category,
+                visible_color=entry.visible_color,
+                pattern=entry.pattern,
+                visible_details=entry.visible_details,
+            )
+            for entry in vision_res.items
+        ],
+        uncertainties=list(vision_res.uncertainties),
         model=vision_res.model,
         saved_to_item=saved,
     )

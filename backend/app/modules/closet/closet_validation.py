@@ -42,10 +42,21 @@ class ClosetItemVisionAnalyzeRequest(StrictInputSchema):
     save_description: bool = False
 
 
+class ClosetVisionClothingItem(BaseModel):
+    """Structured visible clothing item returned from AI vision analysis."""
+
+    category: str
+    visible_color: str = ""
+    pattern: str = ""
+    visible_details: str = ""
+
+
 class ClosetItemVisionAnalyzeResponse(BaseModel):
     """Result of AI vision analysis for an owned wardrobe item."""
 
     item_id: int
     description: str
+    items: list[ClosetVisionClothingItem] = Field(default_factory=list)
+    uncertainties: list[str] = Field(default_factory=list)
     model: str
     saved_to_item: bool

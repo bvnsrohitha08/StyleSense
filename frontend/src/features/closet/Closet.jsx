@@ -581,11 +581,45 @@ function Closet() {
             <span>Save generated description onto this wardrobe item</span>
           </label>
           {visionResult && (
-            <ErrorMessage
-              variant="success"
-              title={`Vision output (${visionResult.model})`}
-              message={visionResult.description}
-            />
+            <div className="space-y-3 rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3.5">
+              <ErrorMessage
+                variant="success"
+                title={`Vision output (${visionResult.model})`}
+                message={visionResult.description}
+              />
+              {Array.isArray(visionResult.items) &&
+                visionResult.items.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">
+                      Observed Items
+                    </p>
+                    <ul className="space-y-1 text-[length:var(--text-caption)] text-[var(--color-text-primary)]">
+                      {visionResult.items.map((detected, idx) => (
+                        <li key={`${detected.category}-${idx}`}>
+                          <span className="font-semibold capitalize">
+                            {detected.category}
+                          </span>
+                          {detected.visible_color
+                            ? ` • ${detected.visible_color}`
+                            : ''}
+                          {detected.pattern ? ` • ${detected.pattern}` : ''}
+                          {detected.visible_details
+                            ? ` — ${detected.visible_details}`
+                            : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              {Array.isArray(visionResult.uncertainties) &&
+                visionResult.uncertainties.length > 0 && (
+                  <ErrorMessage
+                    variant="info"
+                    title="Visual Uncertainties"
+                    message={visionResult.uncertainties.join(' • ')}
+                  />
+                )}
+            </div>
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setVisionItem(null)}>

@@ -15,6 +15,8 @@ MAX_AI_HISTORY_TURNS = 20
 MAX_AI_USER_CONTEXT_CHARS = 30000
 MAX_AI_KNOWLEDGE_ITEMS = 8
 MAX_AI_KNOWLEDGE_ITEM_CHARS = 4000
+MAX_AI_RECOMMENDATION_PAYLOAD_CHARS = 29000
+MAX_AI_VERIFIED_CONTEXT_CHARS = 7500
 
 
 class AIProviderError(Exception):
@@ -41,6 +43,12 @@ class KnowledgeSourceItem:
     source: str
     chunk_index: int
     score: float
+    source_title: str | None = None
+    publisher: str | None = None
+    source_license: str | None = None
+    license_url: str | None = None
+    accessed_at: str | None = None
+    provenance_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,11 +61,42 @@ class AIServiceChatResult:
 
 
 @dataclass(frozen=True, slots=True)
+class VisionClothingItemResult:
+    """Validated visible clothing item returned by POST /vision/analyze."""
+
+    category: str
+    visible_color: str = ""
+    pattern: str = ""
+    visible_details: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class VisionAnalysisResult:
     """Validated vision response returned by POST /vision/analyze."""
 
     description: str
     model: str
+    items: list[VisionClothingItemResult] = field(default_factory=list)
+    uncertainties: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class OutfitSuggestionItem:
+    """Validated single outfit suggestion from POST /recommendations/outfits."""
+
+    item_ids: list[int]
+    rationale: str
+    compatibility_score: float
+    caveats: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AIOutfitRecommendationsResult:
+    """Validated outfit recommendation envelope from POST /recommendations/outfits."""
+
+    outfits: list[OutfitSuggestionItem]
+    model: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 
 class AIServiceClientProtocol(Protocol):
@@ -82,6 +121,20 @@ class AIServiceClientProtocol(Protocol):
         image_url: str,
     ) -> VisionAnalysisResult: ...
 
+    def recommend_outfits(
+        self,
+        *,
+        message: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        verified_context: dict[str, Any],
+        max_outfits: int = 3,
+    ) -> AIOutfitRecommendationsResult: ...
+
 
 def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
     """Ensure serialized user_context fits inside the AI service's 30,000-char limit."""
@@ -90,10 +143,18 @@ def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
         return json.loads(encoded)
 
     trimmed = dict(raw_context)
-    for shrink_key in ("matched_wardrobe_items", "relevant_existing_outfits", "body_proportion_preferences"):
+    for shrink_key in (
+        "matched_wardrobe_items",
+        "relevant_existing_outfits",
+        "body_proportion_preferences",
+    ):
         if shrink_key in trimmed and isinstance(trimmed[shrink_key], list):
             items = list(trimmed[shrink_key])
-            while items and len(json.dumps(trimmed, ensure_ascii=False, default=str)) > MAX_AI_USER_CONTEXT_CHARS:
+            while (
+                items
+                and len(json.dumps(trimmed, ensure_ascii=False, default=str))
+                > MAX_AI_USER_CONTEXT_CHARS
+            ):
                 items.pop()
                 trimmed[shrink_key] = items
     encoded_trimmed = json.dumps(trimmed, ensure_ascii=False, default=str)
@@ -118,6 +179,15 @@ def _bound_knowledge_context(snippets: list[str]) -> list[str]:
         if len(bounded) >= MAX_AI_KNOWLEDGE_ITEMS:
             break
     return bounded
+
+
+def _optional_str(value: object, *, max_len: int) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    clean = value.strip()
+    return clean[:max_len] if clean else None
 
 
 def _parse_sources(raw_sources: object) -> list[KnowledgeSourceItem]:
@@ -149,6 +219,101 @@ def _parse_sources(raw_sources: object) -> list[KnowledgeSourceItem]:
                 source=source,
                 chunk_index=chunk_index,
                 score=float(score),
+                source_title=_optional_str(item.get("source_title"), max_len=300),
+                publisher=_optional_str(item.get("publisher"), max_len=200),
+                source_license=_optional_str(item.get("source_license"), max_len=100),
+                license_url=_optional_str(item.get("license_url"), max_len=500),
+                accessed_at=_optional_str(item.get("accessed_at"), max_len=40),
+                provenance_type=_optional_str(item.get("provenance_type"), max_len=60),
+            )
+        )
+    return parsed
+
+
+def _parse_vision_items(raw_items: object) -> list[VisionClothingItemResult]:
+    if raw_items is None:
+        return []
+    if not isinstance(raw_items, list):
+        raise AIProviderInvocationError("AI vision service returned malformed items metadata.")
+
+    parsed: list[VisionClothingItemResult] = []
+    for entry in raw_items[:20]:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI vision service returned a non-object clothing item.")
+        category = entry.get("category")
+        if not isinstance(category, str) or not category.strip():
+            raise AIProviderInvocationError("AI vision clothing item is missing category.")
+        visible_color = entry.get("visible_color", "")
+        pattern = entry.get("pattern", "")
+        visible_details = entry.get("visible_details", "")
+        if not all(isinstance(v, str) for v in (visible_color, pattern, visible_details)):
+            raise AIProviderInvocationError("AI vision clothing item contains non-string attributes.")
+        parsed.append(
+            VisionClothingItemResult(
+                category=category.strip()[:80],
+                visible_color=visible_color.strip()[:100],
+                pattern=pattern.strip()[:100],
+                visible_details=visible_details.strip()[:300],
+            )
+        )
+    return parsed
+
+
+def _parse_uncertainties(raw_uncertainties: object) -> list[str]:
+    if raw_uncertainties is None:
+        return []
+    if not isinstance(raw_uncertainties, list):
+        raise AIProviderInvocationError("AI vision service returned malformed uncertainties.")
+    cleaned: list[str] = []
+    for entry in raw_uncertainties[:10]:
+        if not isinstance(entry, str):
+            raise AIProviderInvocationError("AI vision service uncertainty entries must be strings.")
+        text = entry.strip()
+        if text:
+            cleaned.append(text[:300])
+    return cleaned
+
+
+def _parse_outfit_suggestions(
+    raw_outfits: object,
+    *,
+    max_outfits: int,
+) -> list[OutfitSuggestionItem]:
+    if not isinstance(raw_outfits, list):
+        raise AIProviderInvocationError("AI recommendation service returned invalid outfits payload.")
+    if len(raw_outfits) > max_outfits:
+        raise AIProviderInvocationError("AI recommendation service returned more outfits than requested.")
+
+    parsed: list[OutfitSuggestionItem] = []
+    for entry in raw_outfits:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI outfit suggestion must be a JSON object.")
+        raw_ids = entry.get("item_ids")
+        rationale = entry.get("rationale")
+        score = entry.get("compatibility_score")
+        raw_caveats = entry.get("caveats", [])
+
+        if (
+            not isinstance(raw_ids, list)
+            or not (1 <= len(raw_ids) <= 8)
+            or any(isinstance(i, bool) or not isinstance(i, int) or i < 1 for i in raw_ids)
+            or len(set(raw_ids)) != len(raw_ids)
+        ):
+            raise AIProviderInvocationError("AI outfit suggestion returned invalid item_ids.")
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise AIProviderInvocationError("AI outfit suggestion is missing a rationale.")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not (0.0 <= float(score) <= 1.0):
+            raise AIProviderInvocationError("AI outfit suggestion returned an out-of-range score.")
+        if not isinstance(raw_caveats, list) or len(raw_caveats) > 5 or any(not isinstance(c, str) for c in raw_caveats):
+            raise AIProviderInvocationError("AI outfit suggestion returned invalid caveats.")
+
+        caveats = [c.strip()[:300] for c in raw_caveats if c.strip()]
+        parsed.append(
+            OutfitSuggestionItem(
+                item_ids=list(raw_ids),
+                rationale=rationale.strip()[:700],
+                compatibility_score=float(score),
+                caveats=caveats,
             )
         )
     return parsed
@@ -276,7 +441,68 @@ class StandaloneAIServiceClient:
             raise AIProviderInvocationError("AI vision service returned an empty description.")
         if not isinstance(model, str) or not model.strip():
             raise AIProviderInvocationError("AI vision service returned a missing model identifier.")
-        return VisionAnalysisResult(description=description.strip(), model=model.strip())
+        items = _parse_vision_items(body.get("items"))
+        uncertainties = _parse_uncertainties(body.get("uncertainties"))
+        return VisionAnalysisResult(
+            description=description.strip()[:2000],
+            model=model.strip(),
+            items=items,
+            uncertainties=uncertainties,
+        )
+
+    def recommend_outfits(
+        self,
+        *,
+        message: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        verified_context: dict[str, Any],
+        max_outfits: int = 3,
+    ) -> AIOutfitRecommendationsResult:
+        """Invoke POST /recommendations/outfits on the standalone AI service."""
+        bounded_count = min(max(int(max_outfits), 1), 3)
+        bounded_wardrobe = list(wardrobe_items[:100])
+        clean_verified = dict(verified_context)
+        if len(str(clean_verified)) > MAX_AI_VERIFIED_CONTEXT_CHARS:
+            clean_verified = {"season": clean_verified.get("season")}
+
+        payload: dict[str, Any] = {
+            "message": message.strip()[:MAX_AI_MESSAGE_CHARS] or "Recommend outfits from my wardrobe.",
+            "occasion": occasion.strip()[:100] if occasion and occasion.strip() else None,
+            "wardrobe_items": bounded_wardrobe,
+            "style_preferences": [s.strip()[:100] for s in style_preferences if s and s.strip()][:20],
+            "preferred_colors": [c.strip()[:60] for c in preferred_colors if c and c.strip()][:20],
+            "preferred_fabrics": [f.strip()[:60] for f in preferred_fabrics if f and f.strip()][:20],
+            "comfort_constraints": [c.strip()[:160] for c in comfort_constraints if c and c.strip()][:20],
+            "verified_context": clean_verified,
+            "max_outfits": bounded_count,
+        }
+
+        while (
+            len(payload["wardrobe_items"]) > 1
+            and len(str(payload)) > MAX_AI_RECOMMENDATION_PAYLOAD_CHARS
+        ):
+            payload["wardrobe_items"].pop()
+
+        body = self._post_json("/recommendations/outfits", payload)
+        model = body.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI recommendation service returned a missing model.")
+        outfits = _parse_outfit_suggestions(body.get("outfits"), max_outfits=bounded_count)
+        raw_sources = body.get("sources")
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list) or any(not isinstance(s, dict) for s in raw_sources):
+            raise AIProviderInvocationError("AI recommendation service returned malformed sources.")
+        return AIOutfitRecommendationsResult(
+            outfits=outfits,
+            model=model.strip(),
+            sources=list(raw_sources),
+        )
 
 
 def get_ai_service_client() -> StandaloneAIServiceClient:

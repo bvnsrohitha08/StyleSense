@@ -54,6 +54,9 @@ export async function generateRecommendations(payload = {}) {
       items: Array.isArray(data?.items) ? data.items : [],
       count: typeof data?.count === 'number' ? data.count : 0,
       generation_mode: data?.generation_mode || 'rule_based',
+      model: data?.model || null,
+      sources: Array.isArray(data?.sources) ? data.sources : [],
+      fallback_reason: data?.fallback_reason || null,
       message: data?.message || '',
     };
   } catch (error) {

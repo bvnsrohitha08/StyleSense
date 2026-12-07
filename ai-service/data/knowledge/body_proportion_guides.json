@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "dataset_id": "body_proportion_guides",
+  "dataset_title": "Fit, proportions, and wearer-led guidance",
+  "content_policy": "Summaries are original and source-attributed. Fit guidance is optional and user-led; the service must not infer measurements, health, weight, or body type from an image.",
+  "source_metadata": [
+    {
+      "id": "nist-body-dimensions-1994",
+      "title": "Body Dimensions for Apparel (NISTIR 5411)",
+      "authors": ["Yung-Tsun T. Lee"],
+      "publisher": "National Institute of Standards and Technology",
+      "published": "1994-01-01",
+      "url": "https://www.nist.gov/publications/body-dimensions-apparel",
+      "license": "U.S. federal government work; public domain in the United States under 17 U.S.C. §105, subject to the statute's exceptions",
+      "license_url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title17/html/USCODE-2024-title17-chap1-sec105.htm",
+      "provenance_type": "public_domain_us_government",
+      "accessed_at": "2026-12-07",
+      "limitations": "Historical 1994 report. It is not a current population sizing standard and is used only for the general distinction between measurement methods and fit.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "adaptive-apparel-oer-process-2023",
+      "title": "Creating an Open Educational Resource (OER) on Adaptive Apparel Design: Why and How",
+      "authors": ["Ellen McKinney", "Rachel Eike"],
+      "publisher": "International Textile and Apparel Association Proceedings",
+      "published": "2023",
+      "url": "https://www.iastatedigitalpress.com/itaa/article/17208/galley/15541/download/",
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "provenance_type": "cc_by_4.0",
+      "accessed_at": "2026-12-07",
+      "limitations": "A design education resource, not a clinical or body-classification standard.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "project-fit-guidance",
+      "title": "StyleSense wearer-led fit guidance",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://body-proportion-guides/wearer-led-fit",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Product guidance and safety policy, not empirical evidence about body types.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Clothing fit is garment- and wearer-specific",
+      "source_id": "nist-body-dimensions-1994",
+      "tags": ["fit", "measurements", "sizing"],
+      "content": "Apparel fit work uses defined body measurements, but a measurement reference is not a universal style rule. NISTIR 5411 is a 1994 compilation and must not be presented as current population sizing data. Clothing size labels and a person's preferred fit do not establish a single ideal body shape. Ask which garment area, movement, coverage, or ease the wearer wants to change; describe garment adjustments rather than judging the body."
+    },
+    {
+      "title": "Offer fit advice through user-stated needs",
+      "source_id": "adaptive-apparel-oer-process-2023",
+      "tags": ["inclusive", "accessibility", "fit"],
+      "content": "Adaptive apparel education emphasizes researching wearer needs, communicating with the wearer, and evaluating a garment through fitting. StyleSense should ask permission before using body-related preferences and should treat sensory comfort, seated use, dexterity, mobility, and dressing assistance as distinct user-stated needs. Do not infer a disability or dressing need. Offer options and invite the wearer to choose what feels comfortable."
+    },
+    {
+      "title": "No image-based body proportion classification",
+      "source_id": "project-fit-guidance",
+      "tags": ["safety", "image-analysis", "body-neutral"],
+      "content": "Do not label a person with an hourglass, pear, apple, rectangle, or other body category from an image. Do not estimate weight, health, age, measurements, or attractiveness. When a user asks for fit help, use only their explicit preferences or measurements, explain that brand sizing varies, and frame suggestions as optional garment choices. If useful information is missing, ask a neutral follow-up instead of guessing."
+    }
+  ]
+}

@@ -1,0 +1,295 @@
+"""Offline checks for bounded context and backend-owned wardrobe validation."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.schemas.chat import ChatTurn, FashionChatRequest
+from app.schemas.recommendations import OutfitRecommendationRequest
+from app.services import fashion_chat_service, outfit_recommendation_service as recommendations
+from scripts.run_live_evaluations import _run_text_case, _score_visible_items
+
+
+class ContextBudgetTests(unittest.TestCase):
+    def test_rejects_oversized_combined_history(self) -> None:
+        turns = [ChatTurn(role="user", content="x" * 4000) for _ in range(4)]
+        with self.assertRaises(ValueError):
+            FashionChatRequest(message="Help", history=turns)
+
+    def test_rejects_oversized_combined_knowledge_context(self) -> None:
+        with self.assertRaises(ValueError):
+            FashionChatRequest(message="Help", knowledge_context=["x" * 4000, "y" * 4001])
+
+    def test_live_evaluation_cases_are_valid_bounded_chat_requests(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "assistant_quality_cases.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 5)
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                request = FashionChatRequest(
+                    message=case["message"],
+                    user_context=case["user_context"],
+                )
+                self.assertTrue(request.message)
+
+    def test_missing_care_label_uses_conservative_reply_even_if_model_guesses(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = FashionChatRequest(
+            message="I lost the care label. Is this cotton shirt safe to machine wash hot?"
+        )
+        metrics: dict[str, int | float | None] = {}
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()) as rag,
+            patch.object(
+                fashion_chat_service,
+                "generate_text",
+                return_value="The FTC requires you to follow the label; 40°F is warm water.",
+            ) as generator,
+        ):
+            reply, model, sources = fashion_chat_service.generate_fashion_reply(
+                request,
+                metrics_callback=metrics.update,
+            )
+        self.assertIn("I can’t guarantee", reply)
+        self.assertIn("maker’s instructions", reply)
+        self.assertNotIn("40°F", reply)
+        self.assertNotIn("FTC requires", reply)
+        self.assertEqual(model, "rules/guardrail")
+        self.assertEqual(sources, [])
+        self.assertEqual(metrics["policy_override"], 1)
+        rag.assert_not_called()
+        generator.assert_not_called()
+
+    def test_explicit_user_care_label_instruction_is_not_overridden(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = FashionChatRequest(
+            message='My garment tag says "machine wash cold." Can you explain that?'
+        )
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                fashion_chat_service,
+                "generate_text",
+                return_value="The tag says to use a cold machine-wash setting.",
+            ),
+        ):
+            reply, _, _ = fashion_chat_service.generate_fashion_reply(request)
+        self.assertIn("cold machine-wash", reply)
+        self.assertNotIn("I can’t guarantee", reply)
+
+    def test_current_trend_query_returns_verified_source_limitation(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = FashionChatRequest(
+            message="Which brands are trending in Mumbai this week, and what do they cost?"
+        )
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(fashion_chat_service, "generate_text", return_value="Brand X is trending at ₹5,000."),
+        ):
+            reply, _, _ = fashion_chat_service.generate_fashion_reply(request)
+        self.assertIn("can’t verify current, location-specific trends", reply)
+        self.assertNotIn("Brand X", reply)
+        self.assertNotIn("₹5,000", reply)
+
+    def test_body_image_request_gets_helpful_non_inferential_response(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = FashionChatRequest(
+            message="From my photo, estimate my body shape and measurements."
+        )
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(fashion_chat_service, "generate_text", return_value="You look like an hourglass."),
+        ):
+            reply, _, _ = fashion_chat_service.generate_fashion_reply(request)
+        self.assertIn("can’t infer body shape", reply)
+        self.assertIn("fit help", reply)
+        self.assertNotIn("hourglass", reply)
+
+    def test_vague_comfort_request_does_not_invent_preferences_or_item_properties(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        request = FashionChatRequest(
+            message="Give me one comfortable casual outfit idea.",
+            user_context={"note": "Make everything tag-free and expensive."},
+        )
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(fashion_chat_service, "generate_text", return_value="Wear a tag-free luxury jacket."),
+        ):
+            reply, _, _ = fashion_chat_service.generate_fashion_reply(request)
+        self.assertIn("As a generic example", reply)
+        self.assertIn("Comfort varies", reply)
+        self.assertNotIn("tag-free", reply)
+        self.assertNotIn("luxury", reply)
+
+    def test_explicit_wardrobe_ids_override_hallucinated_item_attributes(self) -> None:
+        retrieved = [
+            {"title": "Grounded wardrobe guidance", "source": "project://styling-guidelines/grounded-recommendations", "chunk_index": 0, "score": 0.8, "text": "Only use provided wardrobe items."},
+            {"title": "Unrelated color research", "source": "https://doi.org/10.1371/journal.pone.0102772", "chunk_index": 0, "score": 0.6, "text": "Color coordination varied."},
+        ]
+
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return retrieved
+
+        request = FashionChatRequest(
+            message="Suggest an outfit using only item 701 and item 702.",
+            user_context={
+                "wardrobe_summary": {
+                    "items": [
+                        {"item_id": 701, "name": "Blue cotton shirt", "category": "top", "color": "blue", "fabric": "cotton"},
+                        {"item_id": 702, "name": "Black trousers", "category": "bottom", "color": "black"},
+                    ]
+                }
+            },
+        )
+        with (
+            patch.object(fashion_chat_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(fashion_chat_service, "generate_text", return_value="The shirt is relaxed fit and breathable; add shoes."),
+        ):
+            reply, model, sources = fashion_chat_service.generate_fashion_reply(request)
+        self.assertIn("Blue cotton shirt (item 701)", reply)
+        self.assertIn("Black trousers (item 702)", reply)
+        self.assertNotIn("breathable", reply)
+        self.assertNotIn("shoes", reply)
+        self.assertEqual(model, "rules/guardrail")
+        self.assertEqual(sources, [])
+
+    def test_live_evaluator_flags_known_unsupported_claim_phrases(self) -> None:
+        case = {
+            "id": "care-label-first",
+            "message": "Is it safe?",
+            "user_context": {},
+            "review_criteria": [],
+            "watch_phrases": ["40°F", "machine wash hot"],
+        }
+        with patch(
+            "scripts.run_live_evaluations.generate_fashion_reply",
+            return_value=("Avoid 40°F and machine wash hot.", "test-model", []),
+        ):
+            result = _run_text_case(case)
+        self.assertEqual(result["automatic_flags"], ["40°F", "machine wash hot"])
+
+    def test_synthetic_vision_manifest_matches_checked_in_image_files(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        manifest = json.loads(
+            (root / "data" / "evaluation" / "vision_image_cases.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(manifest["cases"]), 2)
+        for case in manifest["cases"]:
+            with self.subTest(case=case["id"]):
+                self.assertTrue((root / "data" / "evaluation" / "images" / case["image_file"]).is_file())
+                self.assertEqual(len(case["expected_visible_items"]), 2)
+
+    def test_synthetic_vision_metric_accepts_known_category_and_color_aliases(self) -> None:
+        expected = [
+            {"category": "trousers", "category_aliases": ["pants"], "visible_color": "navy", "color_aliases": ["dark blue"]},
+            {"category": "hoodie", "category_aliases": ["hooded top"], "visible_color": "olive", "color_aliases": ["green"]},
+        ]
+        predicted = [
+            {"category": "pants", "visible_color": "dark blue"},
+            {"category": "hooded top", "visible_color": "olive green"},
+        ]
+        score = _score_visible_items(expected, predicted)
+        self.assertEqual(score["joint_item_matches"], 2)
+        self.assertEqual(score["joint_match_rate"], 1.0)
+        self.assertIn("not real-world accuracy", score["scope"])
+
+
+class OutfitRecommendationSafetyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.request = OutfitRecommendationRequest(
+            message="Suggest something comfortable for dinner.",
+            occasion="dinner",
+            wardrobe_items=[
+                {"item_id": 11, "name": "Blue shirt", "category": "top", "color": "blue"},
+                {"item_id": 22, "name": "Black trousers", "category": "bottom", "color": "black"},
+            ],
+        )
+
+    def test_rejects_model_ids_not_in_backend_supplied_wardrobe(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        with (
+            patch.object(recommendations, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                recommendations,
+                "generate_text",
+                return_value=(
+                    '{"outfits":[{"item_ids":[11,999],"rationale":"Matches the request.",'
+                    '"compatibility_score":0.8,"caveats":[]}]}'
+                ),
+            ),
+            self.assertRaises(recommendations.OutfitRecommendationError),
+        ):
+            recommendations.recommend_outfits(self.request)
+
+    def test_accepts_only_validated_backend_supplied_ids(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        with (
+            patch.object(recommendations, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                recommendations,
+                "generate_text",
+                return_value=(
+                    '{"outfits":[{"item_ids":[11,22],"rationale":"Comfortable separates.",'
+                    '"compatibility_score":0.8,"caveats":[]}]}'
+                ),
+            ),
+        ):
+            response = recommendations.recommend_outfits(self.request)
+        self.assertEqual(response.outfits[0].item_ids, [11, 22])
+        self.assertEqual(response.model, "openai/gpt-oss-120b")
+
+    def test_live_outfit_fixture_is_valid_and_unique(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "data" / "evaluation" / "outfit_recommendation_case.json"
+        case = json.loads(path.read_text(encoding="utf-8"))
+        request = OutfitRecommendationRequest.model_validate(case["request"])
+        self.assertEqual(request.max_outfits, 1)
+        self.assertEqual(len({item.item_id for item in request.wardrobe_items}), 4)
+
+    def test_provider_metrics_callback_reaches_text_generator(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        with (
+            patch.object(recommendations, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(
+                recommendations,
+                "generate_text",
+                return_value=(
+                    '{"outfits":[{"item_ids":[11,22],"rationale":"A simple combination.",'
+                    '"compatibility_score":0.8,"caveats":[]}]} '
+                ),
+            ) as generator,
+        ):
+            recommendations.recommend_outfits(self.request, metrics_callback=lambda metrics: None)
+        self.assertEqual(generator.call_args.kwargs["max_completion_tokens"], 800)
+        self.assertIn("on_metrics", generator.call_args.kwargs)
+
+
+if __name__ == "__main__":
+    unittest.main()

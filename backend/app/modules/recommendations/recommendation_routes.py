@@ -39,7 +39,7 @@ def generate_my_recommendations(
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ) -> RecommendationGenerationResponse:
-    """Generate personalized rule-based outfit recommendations from the user's wardrobe."""
+    """Generate personalized AI or rule-based outfit recommendations from the user's wardrobe."""
     return generate_recommendations_controller(db, current_user.id, payload)
 
 

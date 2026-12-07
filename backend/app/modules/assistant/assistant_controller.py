@@ -66,6 +66,12 @@ def _serialize_turn(result: AssistantTurnResult) -> AssistantChatTurnResponse:
                 source=src.source,
                 chunk_index=src.chunk_index,
                 score=src.score,
+                source_title=src.source_title,
+                publisher=src.publisher,
+                source_license=src.source_license,
+                license_url=src.license_url,
+                accessed_at=src.accessed_at,
+                provenance_type=src.provenance_type,
             )
             for src in result.sources
         ],

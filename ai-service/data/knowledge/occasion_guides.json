@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "dataset_id": "occasion_guides",
+  "dataset_title": "Context-sensitive occasion styling",
+  "content_policy": "Examples are original suggestions, not universal dress-code rules. Ask about invitation requirements, venue, weather, mobility, and comfort where relevant.",
+  "source_metadata": [
+    {
+      "id": "project-occasion-guidance",
+      "title": "StyleSense occasion styling policy",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://occasion-guides/context-questions",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Examples are flexible styling prompts and do not define a formal or culturally universal dress code.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Confirm the event's actual dress code",
+      "source_id": "project-occasion-guidance",
+      "tags": ["occasion", "dress-code", "context"],
+      "content": "For weddings, interviews, religious events, workplaces, and formal gatherings, the host, invitation, or organization may specify a dress code. Ask about that requirement before treating a broad label such as formal, cocktail, business casual, or traditional as precise. Avoid assumptions based on the user's gender, age, culture, job, or relationship to the host."
+    },
+    {
+      "title": "Balance event context with weather and comfort",
+      "source_id": "project-occasion-guidance",
+      "tags": ["occasion", "weather", "comfort"],
+      "content": "An outfit suggestion should consider the event, indoor or outdoor setting, expected weather if verified, activity, transit, and the wearer's stated comfort needs. Do not invent a forecast. Offer optional layers or footwear alternatives when conditions are unknown, and explain the trade-off without claiming one choice is required."
+    },
+    {
+      "title": "Respect cultural and accessibility requirements",
+      "source_id": "project-occasion-guidance",
+      "tags": ["occasion", "accessibility", "culture"],
+      "content": "Ask whether the user has cultural, religious, accessibility, sensory, mobility, coverage, or footwear requirements they want considered. Do not assume these needs. When a requirement is unknown, provide adaptable choices and let the user decide what is appropriate for their event."
+    }
+  ]
+}

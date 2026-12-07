@@ -39,7 +39,18 @@ def index_status() -> KnowledgeIndexStatus:
 )
 def ingest_knowledge(request: KnowledgeIngestionRequest) -> KnowledgeIngestionResponse:
     documents = [
-        SourceDocument(title=item.title, content=item.content, source=item.source)
+        SourceDocument(
+            title=item.title,
+            content=item.content,
+            source=item.source,
+            source_title=item.source_title,
+            publisher=item.publisher,
+            source_license=item.source_license,
+            license_url=item.license_url,
+            accessed_at=item.accessed_at,
+            provenance_type=item.provenance_type,
+            source_metadata=item.source_metadata,
+        )
         for item in request.documents
     ]
     try:

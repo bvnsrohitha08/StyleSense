@@ -306,7 +306,10 @@ function FashionAssistant() {
                       Retrieved Sources:{' '}
                     </span>
                     {lastTurnMeta.sources
-                      .map((src) => src.title || src.source)
+                      .map((src) => {
+                        const label = src.source_title || src.title || src.source;
+                        return src.publisher ? `${label} (${src.publisher})` : label;
+                      })
                       .join(', ')}
                   </div>
                 )}

@@ -39,6 +39,8 @@ function OutfitRecommendation() {
   const [occasion, setOccasion] = useState('');
   const [season, setSeason] = useState('');
   const [count, setCount] = useState(3);
+  const [generatedMetaById, setGeneratedMetaById] = useState({});
+  const [generationSummary, setGenerationSummary] = useState(null);
 
   const [feedbackOutfit, setFeedbackOutfit] = useState(null);
   const [rating, setRating] = useState(5);
@@ -98,6 +100,21 @@ function OutfitRecommendation() {
         occasion: occasion || null,
         season: season || null,
         count: Number(count),
+      });
+      const nextMeta = {};
+      for (const item of result.items) {
+        nextMeta[item.id] = {
+          compatibility_score: item.compatibility_score ?? null,
+          caveats: Array.isArray(item.caveats) ? item.caveats : [],
+          generation_mode: result.generation_mode,
+          model: result.model,
+        };
+      }
+      setGeneratedMetaById((prev) => ({ ...prev, ...nextMeta }));
+      setGenerationSummary({
+        generation_mode: result.generation_mode,
+        model: result.model,
+        fallback_reason: result.fallback_reason,
       });
       setInfoMessage(
         result.message ||
@@ -211,8 +228,18 @@ function OutfitRecommendation() {
       )}
       {infoMessage && (
         <ErrorMessage
-          variant="info"
-          title="Status"
+          variant={
+            generationSummary?.generation_mode === 'rule_based_fallback'
+              ? 'warning'
+              : 'info'
+          }
+          title={
+            generationSummary?.generation_mode === 'ai' && generationSummary?.model
+              ? `AI Curated (${generationSummary.model})`
+              : generationSummary?.generation_mode === 'rule_based_fallback'
+                ? 'Rule-Based Fallback Used'
+                : 'Status'
+          }
           message={infoMessage}
           onDismiss={() => setInfoMessage('')}
         />
@@ -314,6 +341,7 @@ function OutfitRecommendation() {
         <div className="grid gap-4 md:grid-cols-2">
           {outfits.map((outfit) => {
             const reasoning = outfit.explanation || outfit.ai_reasoning || outfit.description;
+            const genMeta = generatedMetaById[outfit.id];
             return (
               <Card key={outfit.id} className="flex flex-col justify-between gap-4">
                 <div className="space-y-3">
@@ -323,6 +351,21 @@ function OutfitRecommendation() {
                         {outfit.name}
                       </h2>
                       <div className="mt-1 flex flex-wrap gap-1.5">
+                        {genMeta?.generation_mode === 'ai' && (
+                          <Badge variant="primary" size="sm">
+                            AI Curated
+                          </Badge>
+                        )}
+                        {genMeta?.generation_mode === 'rule_based_fallback' && (
+                          <Badge variant="warning" size="sm">
+                            Rule-Based Fallback
+                          </Badge>
+                        )}
+                        {typeof genMeta?.compatibility_score === 'number' && (
+                          <Badge variant="neutral" size="sm">
+                            Heuristic Fit {Math.round(genMeta.compatibility_score * 100)}%
+                          </Badge>
+                        )}
                         {outfit.occasion && (
                           <Badge variant="neutral" size="sm">
                             {outfit.occasion}
@@ -355,6 +398,15 @@ function OutfitRecommendation() {
                     <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
                       {reasoning}
                     </p>
+                  )}
+
+                  {Array.isArray(genMeta?.caveats) && genMeta.caveats.length > 0 && (
+                    <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
+                      <span className="font-semibold text-[var(--color-text-primary)]">
+                        Caveats:{' '}
+                      </span>
+                      {genMeta.caveats.join(' • ')}
+                    </div>
                   )}
 
                   {Array.isArray(outfit.items) && outfit.items.length > 0 && (
