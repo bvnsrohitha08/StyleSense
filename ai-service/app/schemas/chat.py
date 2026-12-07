@@ -34,6 +34,14 @@ class FashionChatRequest(BaseModel):
         return value
 
 
+class KnowledgeSource(BaseModel):
+    title: str
+    source: str
+    chunk_index: int
+    score: float
+
+
 class FashionChatResponse(BaseModel):
     reply: str
     model: str
+    sources: list[KnowledgeSource] = Field(default_factory=list)
