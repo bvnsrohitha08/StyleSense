@@ -11,11 +11,13 @@ from app.dependencies import get_current_active_user, get_db
 from app.modules.auth.auth_routes import router as auth_router
 from app.modules.auth.models import User
 from app.modules.assistant.assistant_routes import router as assistant_router
+from app.modules.calendar.calendar_routes import router as calendar_router
 from app.modules.closet.closet_routes import router as closet_router
 from app.modules.preferences.preference_routes import router as preference_router
 from app.modules.recommendations.recommendation_routes import (
     router as recommendation_router,
 )
+from app.modules.shopping.shopping_routes import router as shopping_router
 from app.modules.style_dna.style_dna_routes import (
     body_analysis_router,
     style_dna_router,
@@ -42,6 +44,8 @@ api_router.include_router(preference_router)
 api_router.include_router(closet_router)
 api_router.include_router(recommendation_router)
 api_router.include_router(assistant_router)
+api_router.include_router(calendar_router)
+api_router.include_router(shopping_router)
 
 
 def _is_demonstration_product(product: Product) -> bool:

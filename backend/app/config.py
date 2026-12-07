@@ -6,12 +6,36 @@ from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlparse
 
 from pydantic import Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+_INSECURE_JWT_PLACEHOLDERS: frozenset[str] = frozenset(
+    {
+        "replace-with-a-secure-random-secret-key",
+        "changeme",
+        "change-me",
+        "secret",
+        "dev-secret",
+        "development-secret",
+        "your-secret-key",
+        "test-secret",
+    }
+)
+
+
+def is_insecure_jwt_secret(secret: str | None, *, production: bool = False) -> bool:
+    """Return True if a JWT secret is empty, a known placeholder, or too short for production."""
+    clean = (secret or "").strip()
+    if not clean or clean.lower() in _INSECURE_JWT_PLACEHOLDERS:
+        return True
+    if production and len(clean) < 32:
+        return True
+    return False
 
 
 def resolve_sqlite_database_url(
@@ -55,6 +79,8 @@ class Settings(BaseSettings):
     app_name: str = Field(default="StyleSense", alias="APP_NAME")
     app_version: str = Field(default="0.1.0", alias="APP_VERSION")
     app_env: str = Field(default="development", alias="APP_ENV")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    enable_docs: bool | None = Field(default=None, alias="ENABLE_DOCS")
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
         alias="CORS_ORIGINS",
@@ -140,6 +166,46 @@ class Settings(BaseSettings):
         """Whether the configured database is an in-memory SQLite instance."""
         url = make_url(self.resolved_database_url)
         return url.drivername.startswith("sqlite") and (not url.database or url.database == ":memory:")
+
+    @property
+    def is_production(self) -> bool:
+        """Whether the backend is configured for a production environment."""
+        return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
+    def docs_enabled(self) -> bool:
+        """Whether interactive OpenAPI/Swagger documentation routes are enabled."""
+        if self.enable_docs is not None:
+            return self.enable_docs
+        return not self.is_production
+
+    def validate_production_config(self) -> None:
+        """Validate required secrets and safety settings when running in production."""
+        if not self.is_production:
+            return
+
+        if is_insecure_jwt_secret(self.jwt_secret_key, production=True):
+            raise ValueError(
+                "Production requires a strong non-placeholder JWT_SECRET_KEY "
+                "(at least 32 characters)."
+            )
+
+        if not self.database_url.strip() or self.is_memory_sqlite:
+            raise ValueError(
+                "Production requires a persistent DATABASE_URL "
+                "(in-memory SQLite is not permitted)."
+            )
+
+        for origin in self.cors_origins:
+            if origin == "*":
+                raise ValueError(
+                    "Wildcard '*' in CORS_ORIGINS is not permitted in production."
+                )
+            parsed = urlparse(origin)
+            if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+                raise ValueError(
+                    "Every entry in CORS_ORIGINS must be a valid http:// or https:// origin."
+                )
 
 
 @lru_cache

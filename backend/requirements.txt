@@ -1,6 +1,4 @@
-<<<<<<< Updated upstream
-=======
-# Database & Backend Foundation (Phase 1)
+# Database & Backend Foundation
 sqlalchemy==2.1.10
 alembic==1.20.1
 fastapi==0.165.1
@@ -12,4 +10,3 @@ PyJWT==2.15.1
 bcrypt==5.1.0
 pytest==9.2.0
 httpx==0.29.0
->>>>>>> Stashed changes
