@@ -178,6 +178,11 @@ def seed_curated_catalog(
     accounted_curated_brands: set[str] = set()
     curated_products: list[Product] = []
 
+    from app.modules.shopping.providers import (
+        is_merchant_catalog_authorized,
+        normalize_merchant_slug,
+    )
+
     for entry in raw_items:
         product_url = str(entry.get("product_url") or "").strip()
         source = str(entry.get("source") or "curated_catalog").strip()
@@ -216,22 +221,71 @@ def seed_curated_catalog(
         description = str(entry.get("description") or "").strip() or None
         raw_price = entry.get("price")
         price = int(raw_price) if raw_price is not None else None
+        raw_price_max = entry.get("price_max")
+        price_max = int(raw_price_max) if raw_price_max is not None else None
+        price_precision = str(entry.get("price_precision") or "exact").strip().lower()
         currency = str(entry.get("currency") or "INR").strip().upper()
         image_url = str(entry.get("image_url") or "").strip() or None
         name = str(entry.get("name") or "").strip()
         category = str(entry.get("category") or "").strip()
         is_active = bool(entry.get("is_active", True))
+        merchant_slug = normalize_merchant_slug(str(entry.get("merchant") or brand_name or ""))
+        ext_id = (
+            str(entry.get("external_product_id") or "").strip()
+            or product_url.rstrip("/").rsplit("/", 1)[-1][:120]
+            or None
+        )
+        availability = str(entry.get("availability") or "unknown").strip().lower()
+        permitted = is_merchant_catalog_authorized(merchant_slug)
 
         existing = db.scalars(select(Product).where(Product.product_url == product_url)).first()
+        if not permitted:
+            # Permission unresolved: do not seed new rows on fresh DBs, and suppress
+            # existing rows in place without deleting Product.id or WishlistItem FKs.
+            if existing is None:
+                _bump(counts, "curated_products", "skipped")
+                continue
+            target_brand_id = brand_obj.id if brand_obj is not None else existing.brand_id
+            already_suppressed = (
+                existing.brand_id == target_brand_id
+                and existing.external_product_id == ext_id
+                and existing.merchant == merchant_slug
+                and existing.availability == "unknown"
+                and existing.description is None
+                and existing.image_url is None
+                and existing.last_verified_at is None
+                and bool(existing.is_active) is False
+            )
+            if already_suppressed:
+                _bump(counts, "curated_products", "skipped")
+            else:
+                existing.brand_id = target_brand_id
+                existing.external_product_id = ext_id
+                existing.merchant = merchant_slug
+                existing.availability = "unknown"
+                existing.description = None
+                existing.image_url = None
+                existing.last_verified_at = None
+                existing.is_active = False
+                db.flush()
+                _bump(counts, "curated_products", "updated")
+            curated_products.append(existing)
+            continue
+
         if existing is None:
             product = Product(
                 brand_id=brand_obj.id if brand_obj is not None else None,
+                external_product_id=ext_id,
+                merchant=merchant_slug,
+                availability=availability,
                 name=name,
                 category=category,
                 color=color,
                 aesthetic_tags=aesthetic_tags,
                 description=description,
                 price=price,
+                price_max=price_max,
+                price_precision=price_precision,
                 currency=currency,
                 product_url=product_url,
                 image_url=image_url,
@@ -250,12 +304,17 @@ def seed_curated_catalog(
             target_brand_id = brand_obj.id if brand_obj is not None else None
             changed = (
                 existing.brand_id != target_brand_id
+                or existing.external_product_id != ext_id
+                or existing.merchant != merchant_slug
+                or existing.availability != availability
                 or existing.name != name
                 or existing.category != category
                 or existing.color != color
                 or list(existing.aesthetic_tags or []) != aesthetic_tags
                 or existing.description != description
                 or existing.price != price
+                or existing.price_max != price_max
+                or existing.price_precision != price_precision
                 or existing.currency != currency
                 or existing.image_url != image_url
                 or existing.source != source
@@ -264,12 +323,17 @@ def seed_curated_catalog(
             )
             if changed:
                 existing.brand_id = target_brand_id
+                existing.external_product_id = ext_id
+                existing.merchant = merchant_slug
+                existing.availability = availability
                 existing.name = name
                 existing.category = category
                 existing.color = color
                 existing.aesthetic_tags = aesthetic_tags
                 existing.description = description
                 existing.price = price
+                existing.price_max = price_max
+                existing.price_precision = price_precision
                 existing.currency = currency
                 existing.image_url = image_url
                 existing.source = source

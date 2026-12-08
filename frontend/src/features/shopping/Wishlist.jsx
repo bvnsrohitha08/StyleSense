@@ -171,7 +171,12 @@ function Wishlist({
                         {item.name}
                       </h3>
                       <p className="text-[length:var(--text-small)] font-semibold text-[var(--color-primary)]">
-                        {formatProductPrice(item.price, item.currency)}
+                        {formatProductPrice(
+                          item.price,
+                          item.currency,
+                          item.price_max,
+                          item.price_precision
+                        )}
                       </p>
                     </div>
 

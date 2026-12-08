@@ -14,6 +14,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -37,6 +38,20 @@ class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
         CheckConstraint("price IS NULL OR price >= 0", name="price_nonnegative"),
+        CheckConstraint("price_max IS NULL OR price_max >= 0", name="price_max_nonnegative"),
+        CheckConstraint(
+            "price_precision IS NULL OR price_precision IN ('exact', 'starting_from', 'range', 'unknown')",
+            name="price_precision_valid",
+        ),
+        CheckConstraint(
+            "availability IS NULL OR availability IN ('in_stock', 'out_of_stock', 'unknown')",
+            name="availability_valid",
+        ),
+        UniqueConstraint(
+            "merchant",
+            "external_product_id",
+            name="uq_products_merchant_external_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -46,10 +61,25 @@ class Product(Base):
         index=True,
         nullable=True,
     )
+    external_product_id: Mapped[str | None] = mapped_column(
+        String(160),
+        nullable=True,
+    )
+    merchant: Mapped[str | None] = mapped_column(
+        String(80),
+        index=True,
+        nullable=True,
+    )
+    availability: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     category: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    price_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    price_precision: Mapped[str | None] = mapped_column(String(32), nullable=True)
     currency: Mapped[str] = mapped_column(
         String(3),
         default="INR",

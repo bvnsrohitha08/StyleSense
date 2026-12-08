@@ -492,6 +492,9 @@ function ExploreStores({
 
                   {/* External Merchant Search CTAs */}
                   <div className="space-y-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)]">
+                      Store Search Links (External Results)
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       {linksToShow.map((link) => (
                         <a

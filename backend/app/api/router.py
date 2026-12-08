@@ -25,6 +25,7 @@ from app.modules.style_dna.style_dna_routes import (
 from app.modules.preferences.repository import get_preferences, list_brands, search_brands
 from app.modules.shopping.models import Product
 from app.modules.shopping.repository import list_products
+from app.modules.shopping.shopping_controller import serialize_product_response
 from app.modules.style_dna.repository import get_style_dna, list_aesthetics
 from app.schemas.common import (
     AestheticResponse,
@@ -55,26 +56,7 @@ def _is_demonstration_product(product: Product) -> bool:
 
 
 def _serialize_product(product: Product) -> ProductResponse:
-    is_demo = _is_demonstration_product(product)
-    is_verified = (product.last_verified_at is not None) and (not is_demo)
-    return ProductResponse(
-        id=product.id,
-        brand_id=product.brand_id,
-        brand_name=product.brand.name if product.brand is not None else None,
-        name=product.name,
-        category=product.category,
-        color=product.color,
-        aesthetic_tags=list(product.aesthetic_tags or []),
-        description=product.description,
-        price=product.price,
-        currency=product.currency,
-        product_url=product.product_url,
-        image_url=product.image_url,
-        source=product.source,
-        last_verified_at=product.last_verified_at,
-        is_demonstration=is_demo,
-        is_verified=is_verified,
-    )
+    return serialize_product_response(product)
 
 
 # --- Public catalog endpoints (read-only) ---
@@ -124,6 +106,7 @@ def get_public_brands(
 def get_public_products(
     category: str | None = Query(default=None, max_length=100),
     brand_id: int | None = Query(default=None, ge=1),
+    merchant: str | None = Query(default=None, max_length=80),
     color: str | None = Query(default=None, max_length=60),
     aesthetic: str | None = Query(default=None, max_length=100),
     search: str | None = Query(default=None, max_length=200),
@@ -148,6 +131,7 @@ def get_public_products(
         db,
         category=category,
         brand_id=brand_id,
+        merchant=merchant,
         color=color,
         aesthetic=aesthetic,
         search_query=search,

@@ -47,17 +47,23 @@ class ShoppingItemResponse(BaseModel):
     product_id: int
     brand_id: int | None = None
     brand_name: str | None = None
+    external_product_id: str | None = None
+    merchant: str | None = None
     name: str
     category: str
     color: str | None = None
     aesthetic_tags: list[str] = Field(default_factory=list)
     description: str | None = None
     price: int | None = None
+    price_max: int | None = None
+    price_precision: str | None = None
     currency: str
     product_url: str
     image_url: str | None = None
+    availability: str | None = None
     source: str | None = None
     last_verified_at: datetime | None = None
+    freshness_status: str | None = None
     is_demonstration: bool = False
     is_verified: bool = False
     notes: str | None = None
@@ -168,6 +174,28 @@ class ShoppingDiscoveryCardResponse(BaseModel):
     search_keywords: str
     suggestion_label: Literal["AI Style Suggestion", "Rule-Based Style Suggestion"]
     merchant_links: list[MerchantLinkResponse]
+
+
+class ShoppingProviderCapabilityResponse(BaseModel):
+    """Public capability metadata for a catalog/discovery provider."""
+
+    provider_id: str
+    display_name: str
+    provider_type: str
+    status: str
+    is_enabled: bool
+    supports_live_sync: bool = False
+    supports_direct_product_links: bool = True
+    attribution_label: str
+    note: str | None = None
+
+
+class ShoppingProvidersResponse(BaseModel):
+    """Read-only list of catalog providers and merchant authorization statuses."""
+
+    catalog_providers: list[ShoppingProviderCapabilityResponse]
+    explore_stores_platforms: list[MerchantProviderMetadataResponse]
+    merchant_feed_authorizations: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ShoppingDiscoveryResponse(BaseModel):

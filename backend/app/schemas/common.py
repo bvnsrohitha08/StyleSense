@@ -92,17 +92,23 @@ class ProductResponse(ORMResponseSchema):
     id: int
     brand_id: int | None = None
     brand_name: str | None = None
+    external_product_id: str | None = None
+    merchant: str | None = None
     name: str
     category: str
     color: str | None = None
     aesthetic_tags: list[str] = Field(default_factory=list)
     description: str | None = None
     price: int | None = Field(default=None, ge=0, description="Minor currency units (e.g., paise)")
+    price_max: int | None = Field(default=None, ge=0, description="Upper variant price bound in minor units when applicable")
+    price_precision: str | None = None
     currency: str
     product_url: str
     image_url: str | None = None
+    availability: str | None = None
     source: str | None = None
     last_verified_at: datetime | None = None
+    freshness_status: str | None = None
     is_demonstration: bool = False
     is_verified: bool = False
 
