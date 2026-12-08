@@ -501,7 +501,7 @@ def test_freshness_attribution_migration_ai_grounding_and_discovery_preserved(
 
         with prod_engine.connect() as conn:
             rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "c4e8a2f19d03"
+            assert rev == "d2f7c1a904e1"
             prod_count = conn.execute(text("SELECT COUNT(*) FROM products")).scalar_one()
             assert prod_count == 0
             aes_count = conn.execute(text("SELECT COUNT(*) FROM aesthetics")).scalar_one()

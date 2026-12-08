@@ -19,7 +19,7 @@ from app.db.exceptions import (
 from app.modules.auth.repository import require_user_by_id
 from app.modules.preferences.models import Brand
 from app.modules.preferences.repository import validate_budget_and_currency
-from app.modules.shopping.models import Product, WishlistItem
+from app.modules.shopping.models import Product, SavedShoppingConcept, WishlistItem
 from app.services.database_service import translate_integrity_error
 
 
@@ -440,3 +440,179 @@ def list_wishlist(
         .offset(bounded_offset)
     )
     return list(db.scalars(stmt).all())
+
+
+MAX_CONCEPT_NOTES_LENGTH = 1000
+VALID_CONCEPT_PRIORITIES = ("high", "medium", "low")
+
+
+def _normalize_concept_key(title: str, category: str) -> str:
+    raw = f"{category.strip().lower()}|{title.strip().lower()}"
+    chars = [ch if ch.isalnum() or ch == "|" else "-" for ch in raw]
+    compact = "".join(chars)
+    while "--" in compact:
+        compact = compact.replace("--", "-")
+    return compact.strip("-")[:120] or "concept"
+
+
+def save_shopping_concept(
+    db: Session,
+    user_id: int,
+    *,
+    title: str,
+    category: str,
+    priority: str = "medium",
+    suggested_colors: list[str] | None = None,
+    occasions: list[str] | None = None,
+    rationale: str | None = None,
+    search_keywords: str,
+    suggested_budget_min: int | None = None,
+    suggested_budget_max: int | None = None,
+    currency: str = "INR",
+    compatible_item_ids: list[int] | None = None,
+    notes: str | None = None,
+) -> SavedShoppingConcept:
+    """Idempotently save a personalized shopping idea scoped strictly to ``user_id``."""
+    require_user_by_id(db, user_id)
+    clean_title = title.strip()[:200]
+    clean_cat = category.strip().lower()[:80]
+    clean_kw = search_keywords.strip()[:160]
+    if not clean_title or not clean_cat or not clean_kw:
+        raise InvalidDataError("Concept title, category, and search_keywords are required.")
+
+    clean_priority = (priority or "medium").strip().lower()
+    if clean_priority not in VALID_CONCEPT_PRIORITIES:
+        raise InvalidDataError("priority must be 'high', 'medium', or 'low'.")
+
+    clean_currency = validate_budget_and_currency(
+        budget_min=suggested_budget_min,
+        budget_max=suggested_budget_max,
+        currency=currency,
+    )
+    clean_notes = notes.strip()[:MAX_CONCEPT_NOTES_LENGTH] if isinstance(notes, str) and notes.strip() else None
+    clean_colors = [c.strip()[:50] for c in (suggested_colors or []) if isinstance(c, str) and c.strip()][:5]
+    clean_occasions = [o.strip()[:60] for o in (occasions or []) if isinstance(o, str) and o.strip()][:5]
+    clean_cids = [
+        int(cid)
+        for cid in (compatible_item_ids or [])
+        if isinstance(cid, int) and not isinstance(cid, bool) and cid >= 1
+    ][:20]
+    concept_key = _normalize_concept_key(clean_title, clean_cat)
+
+    existing = db.scalars(
+        select(SavedShoppingConcept).where(
+            SavedShoppingConcept.user_id == user_id,
+            SavedShoppingConcept.concept_key == concept_key,
+        )
+    ).first()
+
+    if existing is None:
+        record = SavedShoppingConcept(
+            user_id=user_id,
+            concept_key=concept_key,
+            title=clean_title,
+            category=clean_cat,
+            priority=clean_priority,
+            suggested_colors=clean_colors,
+            occasions=clean_occasions,
+            rationale=rationale.strip()[:2000] if isinstance(rationale, str) and rationale.strip() else None,
+            search_keywords=clean_kw,
+            suggested_budget_min=suggested_budget_min,
+            suggested_budget_max=suggested_budget_max,
+            currency=clean_currency,
+            compatible_item_ids=clean_cids,
+            notes=clean_notes,
+        )
+        db.add(record)
+    else:
+        existing.priority = clean_priority
+        existing.suggested_colors = clean_colors
+        existing.occasions = clean_occasions
+        existing.rationale = (
+            rationale.strip()[:2000] if isinstance(rationale, str) and rationale.strip() else existing.rationale
+        )
+        existing.search_keywords = clean_kw
+        existing.suggested_budget_min = suggested_budget_min
+        existing.suggested_budget_max = suggested_budget_max
+        existing.currency = clean_currency
+        existing.compatible_item_ids = clean_cids
+        if clean_notes is not None:
+            existing.notes = clean_notes
+        record = existing
+
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise translate_integrity_error(exc) from exc
+    return record
+
+
+def list_saved_shopping_concepts(
+    db: Session,
+    user_id: int,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[SavedShoppingConcept]:
+    """List saved shopping concepts owned strictly by ``user_id``."""
+    bounded_limit, bounded_offset = normalize_pagination(limit, offset)
+    stmt = (
+        select(SavedShoppingConcept)
+        .where(SavedShoppingConcept.user_id == user_id)
+        .order_by(SavedShoppingConcept.created_at.desc(), SavedShoppingConcept.id.desc())
+        .limit(bounded_limit)
+        .offset(bounded_offset)
+    )
+    return list(db.scalars(stmt).all())
+
+
+def require_saved_shopping_concept(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+) -> SavedShoppingConcept:
+    """Fetch a single saved shopping concept owned by ``user_id`` or raise ``RecordNotFoundError``."""
+    record = db.scalars(
+        select(SavedShoppingConcept).where(
+            SavedShoppingConcept.id == concept_id,
+            SavedShoppingConcept.user_id == user_id,
+        )
+    ).first()
+    if record is None:
+        raise RecordNotFoundError("Saved shopping concept not found.")
+    return record
+
+
+def update_saved_shopping_concept(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+    *,
+    notes: str | None = None,
+    clear_notes: bool = False,
+) -> SavedShoppingConcept:
+    """Update notes on an owned saved shopping concept."""
+    record = require_saved_shopping_concept(db, user_id, concept_id)
+    if clear_notes:
+        record.notes = None
+    elif notes is not None:
+        clean = notes.strip()
+        if len(clean) > MAX_CONCEPT_NOTES_LENGTH:
+            raise InvalidDataError(
+                f"Concept notes must not exceed {MAX_CONCEPT_NOTES_LENGTH} characters."
+            )
+        record.notes = clean or None
+    db.flush()
+    return record
+
+
+def delete_saved_shopping_concept(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+) -> bool:
+    """Delete an owned saved shopping concept."""
+    record = require_saved_shopping_concept(db, user_id, concept_id)
+    db.delete(record)
+    db.flush()
+    return True

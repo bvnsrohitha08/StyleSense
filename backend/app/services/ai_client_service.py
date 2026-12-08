@@ -144,6 +144,31 @@ class AIShoppingDiscoveryResult:
     sources: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class ShoppingPlanConceptResult:
+    """Validated shopping plan concept from POST /shopping/plan."""
+
+    title: str
+    category: str
+    suggested_colors: list[str]
+    priority: str
+    occasions: list[str]
+    styling_rationale: str
+    versatility_note: str | None
+    compatible_item_ids: list[int]
+    search_keywords: str
+
+
+@dataclass(frozen=True, slots=True)
+class AIShoppingPlanResult:
+    """Validated shopping plan envelope from POST /shopping/plan."""
+
+    summary: str
+    concepts: list[ShoppingPlanConceptResult]
+    model: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+
 class AIServiceClientProtocol(Protocol):
     """Contract for communicating with the standalone StyleSense AI service."""
 
@@ -219,6 +244,24 @@ class AIServiceClientProtocol(Protocol):
         verified_context: dict[str, Any],
         max_suggestions: int = 5,
     ) -> AIShoppingDiscoveryResult: ...
+
+    def plan_shopping(
+        self,
+        *,
+        mode: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        anchor_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_total: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_concepts: int = 6,
+    ) -> AIShoppingPlanResult: ...
 
 
 def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
@@ -920,6 +963,130 @@ class StandaloneAIServiceClient:
             raise AIProviderInvocationError("AI shopping discovery service returned malformed sources.")
         return AIShoppingDiscoveryResult(
             suggestions=parsed,
+            model=model.strip(),
+            sources=list(raw_sources),
+        )
+
+    def plan_shopping(
+        self,
+        *,
+        mode: str,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        anchor_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_total: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_concepts: int = 6,
+    ) -> AIShoppingPlanResult:
+        """Invoke POST /shopping/plan on the standalone AI service."""
+        bounded_count = min(max(int(max_concepts), 2), 8)
+        clean_verified = dict(verified_context)
+        if len(str(clean_verified)) > 9500:
+            clean_verified = {}
+
+        payload: dict[str, Any] = {
+            "mode": mode
+            if mode in {"comprehensive", "gap_analysis", "shop_the_outfit", "budget_plan", "capsule"}
+            else "comprehensive",
+            "occasion": occasion.strip()[:100] if occasion and occasion.strip() else None,
+            "wardrobe_items": list(wardrobe_items[:100]),
+            "anchor_items": list(anchor_items[:12]),
+            "style_preferences": [s.strip()[:100] for s in style_preferences if s and s.strip()][:20],
+            "preferred_brands": [b.strip()[:100] for b in preferred_brands if b and b.strip()][:20],
+            "preferred_colors": [c.strip()[:60] for c in preferred_colors if c and c.strip()][:20],
+            "preferred_fabrics": [f.strip()[:60] for f in preferred_fabrics if f and f.strip()][:20],
+            "comfort_constraints": [c.strip()[:160] for c in comfort_constraints if c and c.strip()][:20],
+            "budget_total": budget_total,
+            "budget_currency": (budget_currency or "INR").strip().upper()[:3] or "INR",
+            "verified_context": clean_verified,
+            "max_concepts": bounded_count,
+        }
+
+        while len(payload["wardrobe_items"]) > 0 and len(str(payload)) > 35000:
+            payload["wardrobe_items"].pop()
+
+        body = self._post_json("/shopping/plan", payload)
+        model = body.get("model")
+        summary = body.get("summary")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI shopping planner returned a missing model.")
+        if not isinstance(summary, str) or not summary.strip():
+            raise AIProviderInvocationError("AI shopping planner returned a missing summary.")
+        raw_concepts = body.get("concepts")
+        if not isinstance(raw_concepts, list) or not raw_concepts:
+            raise AIProviderInvocationError("AI shopping planner returned empty concepts.")
+
+        parsed: list[ShoppingPlanConceptResult] = []
+        for entry in raw_concepts[:bounded_count]:
+            if not isinstance(entry, dict):
+                raise AIProviderInvocationError("AI shopping concept must be a JSON object.")
+            title = entry.get("title")
+            cat = entry.get("category")
+            rationale = entry.get("styling_rationale")
+            keywords = entry.get("search_keywords")
+            if (
+                not isinstance(title, str)
+                or not title.strip()
+                or not isinstance(cat, str)
+                or not cat.strip()
+                or not isinstance(rationale, str)
+                or not rationale.strip()
+                or not isinstance(keywords, str)
+                or not keywords.strip()
+            ):
+                raise AIProviderInvocationError("AI shopping concept missed required fields.")
+
+            priority = str(entry.get("priority") or "medium").strip().lower()
+            if priority not in {"high", "medium", "low"}:
+                priority = "medium"
+
+            raw_cids = entry.get("compatible_item_ids") or []
+            cids = [
+                cid
+                for cid in raw_cids
+                if isinstance(cid, int) and not isinstance(cid, bool) and cid >= 1
+            ][:20]
+            parsed.append(
+                ShoppingPlanConceptResult(
+                    title=title.strip()[:160],
+                    category=cat.strip().lower()[:80],
+                    suggested_colors=[
+                        str(c).strip()[:50]
+                        for c in (entry.get("suggested_colors") or [])
+                        if isinstance(c, str) and c.strip()
+                    ][:4],
+                    priority=priority,
+                    occasions=[
+                        str(o).strip()[:60]
+                        for o in (entry.get("occasions") or [])
+                        if isinstance(o, str) and o.strip()
+                    ][:4],
+                    styling_rationale=rationale.strip()[:600],
+                    versatility_note=(
+                        str(entry["versatility_note"]).strip()[:350]
+                        if isinstance(entry.get("versatility_note"), str)
+                        and entry["versatility_note"].strip()
+                        else None
+                    ),
+                    compatible_item_ids=cids,
+                    search_keywords=keywords.strip()[:120],
+                )
+            )
+
+        raw_sources = body.get("sources")
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list) or any(not isinstance(s, dict) for s in raw_sources):
+            raise AIProviderInvocationError("AI shopping planner returned malformed sources.")
+        return AIShoppingPlanResult(
+            summary=summary.strip()[:500],
+            concepts=parsed,
             model=model.strip(),
             sources=list(raw_sources),
         )

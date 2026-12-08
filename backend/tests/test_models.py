@@ -37,6 +37,7 @@ EXPECTED_TABLE_NAMES = {
     "messages",
     "products",
     "wishlist_items",
+    "saved_shopping_concepts",
     "calendar_events",
     "knowledge_documents",
     "knowledge_chunks",
@@ -55,8 +56,8 @@ def test_all_19_models_registered() -> None:
     configure_mappers()
     registered = set(Base.metadata.tables.keys())
     assert registered == EXPECTED_TABLE_NAMES
-    assert len(registered) == 19
-    assert len(model_registry.__all__) == 20  # Base + 19 models
+    assert len(registered) == 20
+    assert len(model_registry.__all__) == 21  # Base + 20 models
 
 
 def test_duplicate_user_emails_rejected_case_insensitive(schema_session: Session) -> None:

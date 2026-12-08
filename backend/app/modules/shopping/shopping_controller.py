@@ -7,11 +7,22 @@ from typing import Literal, cast
 
 from sqlalchemy.orm import Session
 
-from app.modules.shopping.merchant_providers import list_supported_merchant_providers
-from app.modules.shopping.models import Product, WishlistItem
+from app.modules.closet.models import ClothingItem
+from app.modules.shopping.merchant_providers import (
+    build_merchant_links_for_keywords,
+    list_supported_merchant_providers,
+)
+from app.modules.shopping.models import Product, SavedShoppingConcept, WishlistItem
+from app.modules.shopping.planning_service import plan_shopping_for_user
 from app.modules.shopping.providers.registry import (
     list_merchant_feed_authorizations,
     list_provider_capabilities,
+)
+from app.modules.shopping.repository import (
+    delete_saved_shopping_concept,
+    list_saved_shopping_concepts,
+    save_shopping_concept,
+    update_saved_shopping_concept,
 )
 from app.modules.shopping.shopping_service import (
     add_user_shopping_item,
@@ -34,12 +45,23 @@ from app.modules.shopping.shopping_validation import (
     ShoppingItemStatus,
     ShoppingItemStatusRequest,
     ShoppingItemUpdateRequest,
+    ShoppingPlanConceptResponse,
+    ShoppingPlanRequest,
+    ShoppingPlanResponse,
+    ShoppingProviderCapabilityResponse,
+    ShoppingProvidersResponse,
     ShoppingRecommendationRequest,
     ShoppingRecommendationResponse,
     ShoppingRecommendedItem,
-    ShoppingProviderCapabilityResponse,
-    ShoppingProvidersResponse,
+    BudgetPlanSummaryResponse,
+    CompatibleGarmentPreview,
+    SavedShoppingConceptCreateRequest,
+    SavedShoppingConceptResponse,
+    SavedShoppingConceptUpdateRequest,
+    WardrobeGapItemResponse,
+    WardrobeStatsResponse,
 )
+from app.services.database_service import transaction_scope
 from app.schemas.common import MessageResponse, PaginatedResponse, ProductResponse
 
 
@@ -300,3 +322,204 @@ def discover_shopping_controller(
         ],
         message=result.message,
     )
+
+
+def _serialize_garment_preview(item: ClothingItem) -> CompatibleGarmentPreview:
+    return CompatibleGarmentPreview(
+        id=item.id,
+        name=item.name,
+        category=item.category,
+        color=item.color,
+        image_url=item.image_url,
+    )
+
+
+def _serialize_merchant_links(links: list[Any]) -> list[MerchantLinkResponse]:
+    return [
+        MerchantLinkResponse(
+            merchant_id=link.merchant_id,
+            display_name=link.display_name,
+            cta_label=link.cta_label,
+            url=link.url,
+            approved_domain=link.approved_domain,
+            budget_applied=link.budget_applied,
+            filter_instruction=link.filter_instruction,
+        )
+        for link in links
+    ]
+
+
+def plan_shopping_controller(
+    db: Session,
+    user_id: int,
+    payload: ShoppingPlanRequest,
+) -> ShoppingPlanResponse:
+    result = plan_shopping_for_user(db, user_id, payload)
+    stats = result.wardrobe_stats
+    return ShoppingPlanResponse(
+        mode=payload.mode,
+        summary=result.summary,
+        generation_mode=result.generation_mode,
+        model=result.model,
+        fallback_reason=result.fallback_reason,
+        sources=result.sources,
+        wardrobe_stats=WardrobeStatsResponse(
+            total_active_items=stats.total_active_items,
+            category_counts=stats.category_counts,
+            top_colors=stats.top_colors,
+            seasons_detected=stats.seasons_detected,
+            occasions_detected=stats.occasions_detected,
+            data_sufficiency=stats.data_sufficiency,
+            sufficiency_note=stats.sufficiency_note,
+        ),
+        identified_gaps=[
+            WardrobeGapItemResponse(
+                category=g.category,
+                owned_count=g.owned_count,
+                priority=g.priority,
+                reason=g.reason,
+            )
+            for g in stats.identified_gaps
+        ],
+        selected_anchor_garments=[
+            _serialize_garment_preview(g) for g in result.selected_anchor_garments
+        ],
+        budget_summary=BudgetPlanSummaryResponse(
+            has_budget=result.has_budget,
+            total_budget=result.total_budget,
+            total_allocated=result.total_allocated,
+            remaining_budget=result.remaining_budget,
+            currency=result.currency,
+            note=result.budget_note,
+        ),
+        concepts=[
+            ShoppingPlanConceptResponse(
+                concept_id=c.concept_id,
+                title=c.title,
+                category=c.category,
+                priority=c.priority,
+                reason=c.reason,
+                versatility_note=c.versatility_note,
+                suggested_colors=c.suggested_colors,
+                occasions=c.occasions,
+                compatible_item_ids=c.compatible_item_ids,
+                compatible_garments=[_serialize_garment_preview(g) for g in c.compatible_garments],
+                estimated_new_outfits=c.estimated_new_outfits,
+                duplicate_warning=c.duplicate_warning,
+                allocated_budget=c.allocated_budget,
+                suggested_budget_min=c.suggested_budget_min,
+                suggested_budget_max=c.suggested_budget_max,
+                budget_currency=c.budget_currency,
+                search_keywords=c.search_keywords,
+                suggestion_label=c.suggestion_label,
+                merchant_links=_serialize_merchant_links(c.merchant_links),
+            )
+            for c in result.concepts
+        ],
+        supported_platforms=[
+            MerchantProviderMetadataResponse.model_validate(meta)
+            for meta in result.supported_platforms
+        ],
+        message=result.message,
+    )
+
+
+def _serialize_saved_concept(record: SavedShoppingConcept) -> SavedShoppingConceptResponse:
+    links = build_merchant_links_for_keywords(
+        record.search_keywords,
+        platform="all",
+        budget_min_minor=record.suggested_budget_min,
+        budget_max_minor=record.suggested_budget_max,
+        currency=record.currency,
+    )
+    priority_val = cast(
+        Literal["high", "medium", "low"],
+        record.priority if record.priority in ("high", "medium", "low") else "medium",
+    )
+    return SavedShoppingConceptResponse(
+        id=record.id,
+        concept_key=record.concept_key,
+        title=record.title,
+        category=record.category,
+        priority=priority_val,
+        suggested_colors=list(record.suggested_colors or []),
+        occasions=list(record.occasions or []),
+        rationale=record.rationale,
+        search_keywords=record.search_keywords,
+        suggested_budget_min=record.suggested_budget_min,
+        suggested_budget_max=record.suggested_budget_max,
+        currency=record.currency,
+        compatible_item_ids=list(record.compatible_item_ids or []),
+        notes=record.notes,
+        merchant_links=_serialize_merchant_links(links),
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def list_saved_concepts_controller(
+    db: Session,
+    user_id: int,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> PaginatedResponse[SavedShoppingConceptResponse]:
+    records = list_saved_shopping_concepts(db, user_id, limit=limit, offset=offset)
+    items = [_serialize_saved_concept(rec) for rec in records]
+    return PaginatedResponse(items=items, limit=limit, offset=offset, count=len(items))
+
+
+def save_concept_controller(
+    db: Session,
+    user_id: int,
+    payload: SavedShoppingConceptCreateRequest,
+) -> SavedShoppingConceptResponse:
+    with transaction_scope(db):
+        record = save_shopping_concept(
+            db,
+            user_id,
+            title=payload.title,
+            category=payload.category,
+            priority=payload.priority,
+            suggested_colors=payload.suggested_colors,
+            occasions=payload.occasions,
+            rationale=payload.rationale,
+            search_keywords=payload.search_keywords,
+            suggested_budget_min=payload.suggested_budget_min,
+            suggested_budget_max=payload.suggested_budget_max,
+            currency=payload.currency,
+            compatible_item_ids=payload.compatible_item_ids,
+            notes=payload.notes,
+        )
+    return _serialize_saved_concept(record)
+
+
+def update_saved_concept_controller(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+    payload: SavedShoppingConceptUpdateRequest,
+) -> SavedShoppingConceptResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    clear_notes = "notes" in updates and (
+        updates["notes"] is None or not str(updates["notes"]).strip()
+    )
+    with transaction_scope(db):
+        record = update_saved_shopping_concept(
+            db,
+            user_id,
+            concept_id,
+            notes=updates.get("notes"),
+            clear_notes=clear_notes,
+        )
+    return _serialize_saved_concept(record)
+
+
+def delete_saved_concept_controller(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+) -> MessageResponse:
+    with transaction_scope(db):
+        delete_saved_shopping_concept(db, user_id, concept_id)
+    return MessageResponse(message="Saved shopping idea removed.")

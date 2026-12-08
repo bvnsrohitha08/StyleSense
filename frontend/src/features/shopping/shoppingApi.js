@@ -503,3 +503,166 @@ export async function listShoppingProviders() {
     return null;
   }
 }
+
+export function buildConceptKey(title, category) {
+  const cleanCat = String(category || '').trim().toLowerCase();
+  const cleanTitle = String(title || '').trim().toLowerCase();
+  return `${cleanCat}|${cleanTitle}`
+    .replace(/[^a-z0-9|]+/g, '-')
+    .replace(/--+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+}
+
+export async function planShopping(payload = {}) {
+  if (isMockApiMode()) {
+    return {
+      mode: payload.mode || 'comprehensive',
+      summary: 'Connect the live backend service for AI wardrobe planning.',
+      generation_mode: 'rule_based',
+      model: null,
+      fallback_reason: null,
+      sources: [],
+      wardrobe_stats: {
+        total_active_items: 0,
+        category_counts: {},
+        top_colors: [],
+        seasons_detected: [],
+        occasions_detected: [],
+        data_sufficiency: 'empty',
+        sufficiency_note: 'Mock mode active.',
+      },
+      identified_gaps: [],
+      selected_anchor_garments: [],
+      budget_summary: {
+        has_budget: false,
+        total_budget: null,
+        total_allocated: null,
+        remaining_budget: null,
+        currency: 'INR',
+        note: 'Supply an INR budget to enable smart allocation.',
+      },
+      concepts: [],
+      supported_platforms: [],
+      message: 'Live shopping planning requires the backend API.',
+    };
+  }
+  try {
+    const body = {
+      mode: ['comprehensive', 'gap_analysis', 'shop_the_outfit', 'budget_plan', 'capsule'].includes(payload.mode)
+        ? payload.mode
+        : 'comprehensive',
+      selected_clothing_item_ids: Array.isArray(payload.selected_clothing_item_ids)
+        ? payload.selected_clothing_item_ids
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id >= 1)
+            .slice(0, 12)
+        : [],
+      outfit_id:
+        Number.isInteger(Number(payload.outfit_id)) && Number(payload.outfit_id) >= 1
+          ? Number(payload.outfit_id)
+          : null,
+      occasion:
+        typeof payload.occasion === 'string' && payload.occasion.trim()
+          ? payload.occasion.trim().slice(0, 100)
+          : null,
+      total_budget:
+        typeof payload.total_budget === 'number' && Number.isFinite(payload.total_budget) && payload.total_budget >= 0
+          ? Math.round(payload.total_budget)
+          : null,
+      currency: 'INR',
+      platform: ['all', 'amazon_india', 'myntra', 'ajio'].includes(payload.platform)
+        ? payload.platform
+        : 'all',
+      max_concepts: Math.min(8, Math.max(2, Number(payload.max_concepts || 6))),
+      use_ai: payload.use_ai !== false,
+      allow_fallback: payload.allow_fallback !== false,
+    };
+    const response = await apiClient.post('/shopping/plan', body, { timeout: 95000 });
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Could not generate personalized shopping plan.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function listSavedShoppingConcepts(params = {}) {
+  if (isMockApiMode()) {
+    return { items: [], count: 0, limit: 50, offset: 0 };
+  }
+  try {
+    const response = await apiClient.get('/shopping/concepts', {
+      params: { limit: params.limit || 50, offset: params.offset || 0 },
+    });
+    return normalizeCollection(response.data);
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Failed to load saved shopping ideas.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function saveShoppingConcept(payload) {
+  try {
+    const body = {
+      title: String(payload?.title || '').trim().slice(0, 200),
+      category: String(payload?.category || 'top').trim().toLowerCase().slice(0, 80),
+      priority: ['high', 'medium', 'low'].includes(payload?.priority) ? payload.priority : 'medium',
+      suggested_colors: Array.isArray(payload?.suggested_colors)
+        ? payload.suggested_colors.slice(0, 5)
+        : [],
+      occasions: Array.isArray(payload?.occasions) ? payload.occasions.slice(0, 5) : [],
+      rationale: typeof payload?.rationale === 'string' ? payload.rationale.trim().slice(0, 2000) : null,
+      search_keywords: String(payload?.search_keywords || '').trim().slice(0, 160),
+      suggested_budget_min:
+        typeof payload?.suggested_budget_min === 'number' && payload.suggested_budget_min >= 0
+          ? Math.round(payload.suggested_budget_min)
+          : null,
+      suggested_budget_max:
+        typeof payload?.suggested_budget_max === 'number' && payload.suggested_budget_max >= 0
+          ? Math.round(payload.suggested_budget_max)
+          : null,
+      currency: 'INR',
+      compatible_item_ids: Array.isArray(payload?.compatible_item_ids)
+        ? payload.compatible_item_ids.filter((id) => Number.isInteger(id) && id >= 1).slice(0, 20)
+        : [],
+      notes: typeof payload?.notes === 'string' && payload.notes.trim() ? payload.notes.trim().slice(0, 1000) : null,
+    };
+    const response = await apiClient.post('/shopping/concepts', body);
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Could not save shopping concept idea.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function updateSavedShoppingConcept(conceptId, notes) {
+  try {
+    const response = await apiClient.patch(`/shopping/concepts/${conceptId}`, {
+      notes: typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 1000) : null,
+    });
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Could not update saved concept note.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function removeSavedShoppingConcept(conceptId) {
+  try {
+    const response = await apiClient.delete(`/shopping/concepts/${conceptId}`);
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Could not remove saved shopping idea.'),
+      { cause: error }
+    );
+  }
+}

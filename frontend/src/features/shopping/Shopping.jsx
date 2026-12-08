@@ -4,11 +4,13 @@ import {
   Compass,
   Eye,
   Heart,
+  Layers,
   RefreshCw,
   Shirt,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Wallet,
 } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
@@ -20,25 +22,35 @@ import { useAuth } from '../../hooks/useAuth.js';
 import { ROUTES } from '../../utils/constants.js';
 import { listClosetItemsRequest } from '../closet/closetApi.js';
 import {
+  formatCurrencyValue,
   getUserPreferencesBundleRequest,
   toMinorUnits,
 } from '../preferences/preferencesApi.js';
 import { formatBudgetRangeLabel } from '../preferences/preferencesConfig.js';
+import { listRecommendations } from '../recommendations/recommendationApi.js';
 import { getStyleDnaRequest } from '../styleDNA/styleDNAApi.js';
 import ExploreStores from './ExploreStores.jsx';
 import ProductCard, { ProductDetailModal } from './ProductCard.jsx';
+import ShopTheOutfit from './ShopTheOutfit.jsx';
+import ShoppingConceptCard from './ShoppingConceptCard.jsx';
 import ShoppingFilters from './ShoppingFilters.jsx';
 import Wishlist from './Wishlist.jsx';
 import {
   addToWishlist,
   buildClosetCategoryCounts,
+  buildConceptKey,
   discoverMultiStoreShopping,
   evaluateProductPersonalization,
   listCatalogBrands,
   listCatalogProducts,
+  listSavedShoppingConcepts,
   listWishlistItems,
+  planShopping,
   recommendShopping,
   removeFromWishlist,
+  removeSavedShoppingConcept,
+  saveShoppingConcept,
+  updateSavedShoppingConcept,
   updateWishlistItem,
   updateWishlistStatus,
 } from './shoppingApi.js';
@@ -54,10 +66,31 @@ function ShoppingContent() {
 
   const [products, setProducts] = useState([]);
   const [wishlist, setWishlist] = useState([]);
+  const [savedConcepts, setSavedConcepts] = useState([]);
+  const [conceptNoteDrafts, setConceptNoteDrafts] = useState({});
+  const [busyConceptIds, setBusyConceptIds] = useState({});
+  const [savingConceptKey, setSavingConceptKey] = useState('');
   const [brands, setBrands] = useState([]);
   const [closetItems, setClosetItems] = useState([]);
+  const [savedOutfits, setSavedOutfits] = useState([]);
   const [styleDna, setStyleDna] = useState(null);
   const [preferences, setPreferences] = useState(null);
+
+  const [planLoading, setPlanLoading] = useState(true);
+  const [planError, setPlanError] = useState('');
+  const [planData, setPlanData] = useState(null);
+  const [planMode, setPlanMode] = useState('comprehensive');
+  const [planBudgetMajor, setPlanBudgetMajor] = useState('');
+  const [planPlatform, setPlanPlatform] = useState('all');
+
+  const [outfitSelectedIds, setOutfitSelectedIds] = useState([]);
+  const [outfitSelectedId, setOutfitSelectedId] = useState('');
+  const [outfitOccasion, setOutfitOccasion] = useState('');
+  const [outfitBudgetMajor, setOutfitBudgetMajor] = useState('');
+  const [outfitPlatform, setOutfitPlatform] = useState('all');
+  const [outfitPlanLoading, setOutfitPlanLoading] = useState(false);
+  const [outfitPlanError, setOutfitPlanError] = useState('');
+  const [outfitPlanData, setOutfitPlanData] = useState(null);
 
   const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -70,7 +103,6 @@ function ShoppingContent() {
   const [includeDemo, setIncludeDemo] = useState(false);
 
   const [recLoading, setRecLoading] = useState(true);
-  const [recError, setRecError] = useState('');
   const [recData, setRecData] = useState(null);
 
   const [discoveryFilters, setDiscoveryFilters] = useState({
@@ -96,9 +128,96 @@ function ShoppingContent() {
   const fetchSeqRef = useRef(0);
   const recInFlightRef = useRef(false);
   const recInitRef = useRef(false);
+  const planInFlightRef = useRef(false);
+  const planInitRef = useRef(false);
   const discoveryInFlightRef = useRef(false);
   const discoveryInitRef = useRef(false);
   const isMountedRef = useRef(true);
+
+  const fetchShoppingPlan = useCallback(
+    async ({ force = false, modeOverride, budgetMajorOverride, platformOverride } = {}) => {
+      if (planInFlightRef.current) return;
+      if (!force && planInitRef.current) return;
+      planInitRef.current = true;
+      planInFlightRef.current = true;
+      setPlanLoading(true);
+      setPlanError('');
+
+      const activeMode = modeOverride ?? planMode;
+      const activeBudget = budgetMajorOverride !== undefined ? budgetMajorOverride : planBudgetMajor;
+      const activePlatform = platformOverride ?? planPlatform;
+
+      try {
+        const res = await planShopping({
+          mode: activeMode,
+          total_budget: activeBudget !== '' ? toMinorUnits(activeBudget) : null,
+          platform: activePlatform,
+          max_concepts: 6,
+        });
+        if (isMountedRef.current) {
+          setPlanData(res);
+        }
+      } catch (err) {
+        if (isMountedRef.current) {
+          setPlanError(err.message || 'Could not generate personalized wardrobe plan.');
+        }
+      } finally {
+        planInFlightRef.current = false;
+        if (isMountedRef.current) {
+          setPlanLoading(false);
+        }
+      }
+    },
+    [planBudgetMajor, planMode, planPlatform]
+  );
+
+  const handleToggleOutfitGarment = (itemId) => {
+    setOutfitSelectedId('');
+    setOutfitSelectedIds((prev) =>
+      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId].slice(0, 12)
+    );
+  };
+
+  const handleSelectSavedOutfit = (rawOutfitId) => {
+    setOutfitSelectedId(rawOutfitId);
+    if (!rawOutfitId) return;
+    const found = savedOutfits.find((o) => String(o.id) === String(rawOutfitId));
+    if (found) {
+      if (found.occasion) setOutfitOccasion(found.occasion);
+      const itemIds = (found.items || [])
+        .map((it) => it.clothing_item_id || it.id)
+        .filter((id) => Number.isInteger(id) && id >= 1);
+      if (itemIds.length > 0) setOutfitSelectedIds(itemIds);
+    }
+  };
+
+  const handleGenerateOutfitPlan = async () => {
+    if (outfitPlanLoading) return;
+    setOutfitPlanLoading(true);
+    setOutfitPlanError('');
+    try {
+      const res = await planShopping({
+        mode: 'shop_the_outfit',
+        selected_clothing_item_ids: outfitSelectedIds,
+        outfit_id: outfitSelectedId ? Number(outfitSelectedId) : null,
+        occasion: outfitOccasion || null,
+        total_budget: outfitBudgetMajor !== '' ? toMinorUnits(outfitBudgetMajor) : null,
+        platform: outfitPlatform,
+        max_concepts: 5,
+      });
+      if (isMountedRef.current) {
+        setOutfitPlanData(res);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setOutfitPlanError(err.message || 'Could not find complementary outfit pieces.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setOutfitPlanLoading(false);
+      }
+    }
+  };
 
   const triggerDiscovery = useCallback(
     async ({ force = false, filters: customFilters } = {}) => {
@@ -169,12 +288,11 @@ function ShoppingContent() {
     recInitRef.current = true;
     recInFlightRef.current = true;
     setRecLoading(true);
-    setRecError('');
     try {
       const res = await recommendShopping({ max_recommendations: 6 });
       setRecData(res);
-    } catch (err) {
-      setRecError(err.message || 'Could not load personalized recommendations.');
+    } catch {
+      // Keep existing recommendations or fallback quietly
     } finally {
       recInFlightRef.current = false;
       setRecLoading(false);
@@ -263,25 +381,41 @@ function ShoppingContent() {
         .then((res) => {
           if (isMountedRef.current) setRecData(res);
         })
-        .catch((err) => {
-          if (isMountedRef.current) {
-            setRecError(err.message || 'Could not load personalized recommendations.');
-          }
-        })
+        .catch(() => {})
         .finally(() => {
           recInFlightRef.current = false;
           if (isMountedRef.current) setRecLoading(false);
         });
     }
 
+    if (!planInitRef.current && !planInFlightRef.current) {
+      planInitRef.current = true;
+      planInFlightRef.current = true;
+      planShopping({ mode: 'comprehensive', max_concepts: 6 })
+        .then((res) => {
+          if (isMountedRef.current) setPlanData(res);
+        })
+        .catch((err) => {
+          if (isMountedRef.current) {
+            setPlanError(err.message || 'Could not generate personalized wardrobe plan.');
+          }
+        })
+        .finally(() => {
+          planInFlightRef.current = false;
+          if (isMountedRef.current) setPlanLoading(false);
+        });
+    }
+
     Promise.allSettled([
       listCatalogProducts({ include_demo: false, limit: 60 }),
       listWishlistItems({ limit: 60 }),
+      listSavedShoppingConcepts({ limit: 60 }),
       listCatalogBrands(),
       listClosetItemsRequest({ limit: 100 }),
+      listRecommendations({ saved_only: true, limit: 20 }),
       getStyleDnaRequest(),
       getUserPreferencesBundleRequest(),
-    ]).then(([catalogRes, wishlistRes, brandsRes, closetRes, dnaRes, prefsRes]) => {
+    ]).then(([catalogRes, wishlistRes, conceptsRes, brandsRes, closetRes, outfitsRes, dnaRes, prefsRes]) => {
       if (!active || seq !== fetchSeqRef.current) return;
 
       if (catalogRes.status === 'fulfilled') {
@@ -298,14 +432,31 @@ function ShoppingContent() {
         }
         setNoteDrafts(drafts);
       }
+
+      if (conceptsRes.status === 'fulfilled') {
+        setSavedConcepts(conceptsRes.value.items);
+        const cDrafts = {};
+        for (const entry of conceptsRes.value.items) {
+          cDrafts[entry.id] = entry.notes || '';
+        }
+        setConceptNoteDrafts(cDrafts);
+      }
       setLoading(false);
 
       if (brandsRes.status === 'fulfilled') setBrands(brandsRes.value);
       if (closetRes.status === 'fulfilled') {
         setClosetItems(Array.isArray(closetRes.value?.items) ? closetRes.value.items : []);
       }
+      if (outfitsRes.status === 'fulfilled') {
+        setSavedOutfits(Array.isArray(outfitsRes.value?.items) ? outfitsRes.value.items : []);
+      }
       if (dnaRes.status === 'fulfilled') setStyleDna(dnaRes.value);
-      if (prefsRes.status === 'fulfilled') setPreferences(prefsRes.value);
+      if (prefsRes.status === 'fulfilled') {
+        setPreferences(prefsRes.value);
+        if (prefsRes.value?.budgetMaxRupees) {
+          setPlanBudgetMajor((prev) => prev || String(prefsRes.value.budgetMaxRupees));
+        }
+      }
       setContextLoading(false);
     });
 
@@ -327,6 +478,88 @@ function ShoppingContent() {
     () => new Set(wishlist.map((item) => item.product_id)),
     [wishlist]
   );
+
+  const savedConceptKeys = useMemo(
+    () => new Set(savedConcepts.map((c) => c.concept_key || buildConceptKey(c.title, c.category))),
+    [savedConcepts]
+  );
+
+  const handleSaveConcept = async (concept) => {
+    const cKey = buildConceptKey(concept?.title, concept?.category);
+    if (!cKey || savedConceptKeys.has(cKey) || savingConceptKey === cKey) return;
+    setSavingConceptKey(cKey);
+    setError('');
+    setSuccess('');
+    try {
+      const saved = await saveShoppingConcept({
+        title: concept.title,
+        category: concept.category,
+        priority: concept.priority,
+        suggested_colors: concept.suggested_colors,
+        occasions: concept.occasions,
+        rationale: concept.reason || concept.rationale,
+        search_keywords: concept.search_keywords,
+        suggested_budget_min: concept.suggested_budget_min,
+        suggested_budget_max: concept.suggested_budget_max,
+        compatible_item_ids: concept.compatible_item_ids,
+      });
+      setSavedConcepts((prev) => [
+        saved,
+        ...prev.filter((item) => item.id !== saved.id),
+      ]);
+      setConceptNoteDrafts((prev) => ({ ...prev, [saved.id]: saved.notes || '' }));
+      setSuccess(`Saved concept idea "${saved.title}" to Wishlist.`);
+    } catch (err) {
+      setError(err.message || 'Could not save shopping concept.');
+    } finally {
+      setSavingConceptKey('');
+    }
+  };
+
+  const handleSaveConceptNote = async (conceptId) => {
+    if (busyConceptIds[conceptId]) return;
+    setBusyConceptIds((prev) => ({ ...prev, [conceptId]: true }));
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await updateSavedShoppingConcept(
+        conceptId,
+        conceptNoteDrafts[conceptId] ?? ''
+      );
+      setSavedConcepts((prev) =>
+        prev.map((item) => (item.id === conceptId ? updated : item))
+      );
+      setSuccess('Saved idea note updated.');
+    } catch (err) {
+      setError(err.message || 'Could not update saved idea note.');
+    } finally {
+      setBusyConceptIds((prev) => {
+        const next = { ...prev };
+        delete next[conceptId];
+        return next;
+      });
+    }
+  };
+
+  const handleRemoveConcept = async (conceptId) => {
+    if (busyConceptIds[conceptId]) return;
+    setBusyConceptIds((prev) => ({ ...prev, [conceptId]: true }));
+    setError('');
+    setSuccess('');
+    try {
+      await removeSavedShoppingConcept(conceptId);
+      setSavedConcepts((prev) => prev.filter((item) => item.id !== conceptId));
+      setSuccess('Removed saved shopping idea.');
+    } catch (err) {
+      setError(err.message || 'Could not remove saved idea.');
+    } finally {
+      setBusyConceptIds((prev) => {
+        const next = { ...prev };
+        delete next[conceptId];
+        return next;
+      });
+    }
+  };
 
   const preferredBrandIds = useMemo(
     () => new Set((preferences?.brands || []).map((b) => Number(b.id))),
@@ -568,13 +801,13 @@ function ShoppingContent() {
           <Button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'catalog'}
-            variant={activeTab === 'catalog' ? 'primary' : 'outline'}
+            aria-selected={activeTab === 'shop_outfit'}
+            variant={activeTab === 'shop_outfit' ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => handleSelectTab('catalog')}
-            leftIcon={<ShoppingBag size={14} />}
+            onClick={() => handleSelectTab('shop_outfit')}
+            leftIcon={<Layers size={14} />}
           >
-            Browse Catalog ({products.length})
+            Shop the Outfit
           </Button>
           <Button
             type="button"
@@ -596,8 +829,21 @@ function ShoppingContent() {
             onClick={() => handleSelectTab('wishlist')}
             leftIcon={<Heart size={14} />}
           >
-            Wishlist ({wishlist.length})
+            Wishlist ({wishlist.length + savedConcepts.length})
           </Button>
+          {(products.length > 0 || includeDemo) && (
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'catalog'}
+              variant={activeTab === 'catalog' ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => handleSelectTab('catalog')}
+              leftIcon={<ShoppingBag size={14} />}
+            >
+              Browse Catalog ({products.length})
+            </Button>
+          )}
         </div>
       </header>
 
@@ -705,101 +951,284 @@ function ShoppingContent() {
       )}
 
       {activeTab === 'for_you' && (
-        <section aria-label="Recommended for Your Wardrobe" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)]">
-                  Recommended for Your Wardrobe
-                </h2>
-                {recData && (
-                  <Badge
-                    variant={recData.generation_mode === 'ai' ? 'primary' : 'neutral'}
+        <section aria-label="Intelligent Wardrobe Shopping Plan" className="space-y-5">
+          {/* Planning Mode & Smart Budget Bar */}
+          <Card surface="surface" padding="none" bordered className="border-[#C9CFC0] bg-[#F5F3EA]/70 p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-heading text-[length:var(--text-h2)] leading-tight text-[var(--color-text-primary)]">
+                    Intelligent Shopping Planner
+                  </h2>
+                  {planData && (
+                    <Badge
+                      variant={planData.generation_mode === 'ai' ? 'primary' : 'neutral'}
+                      size="sm"
+                      icon={<Sparkles size={10} />}
+                    >
+                      {planData.generation_mode === 'ai' ? 'AI Planned' : 'Rule-Based Plan'}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                  {planData?.summary ||
+                    'Personalized wardrobe gap analysis, duplicate protection, capsule versatility, and INR budget planning.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 shrink-0">
+                {[
+                  { id: 'comprehensive', label: 'All Priorities' },
+                  { id: 'gap_analysis', label: 'Wardrobe Gaps' },
+                  { id: 'capsule', label: 'Capsule Picks' },
+                ].map((opt) => (
+                  <Button
+                    key={opt.id}
+                    type="button"
                     size="sm"
-                    icon={<Sparkles size={10} />}
+                    variant={planMode === opt.id ? 'primary' : 'outline'}
+                    onClick={() => {
+                      setPlanMode(opt.id);
+                      fetchShoppingPlan({ force: true, modeOverride: opt.id });
+                    }}
                   >
-                    {recData.generation_mode === 'ai' ? 'AI Curated' : 'Rule-Based Match'}
-                  </Badge>
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            {/* Smart Budget Planner Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                fetchShoppingPlan({ force: true });
+              }}
+              className="flex flex-col gap-2.5 border-t border-[var(--color-border)] pt-3 sm:flex-row sm:items-end"
+            >
+              <label className="block min-w-0 flex-1 space-y-1">
+                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--color-text-primary)]">
+                  <Wallet size={13} className="text-[#55694C]" aria-hidden="true" />
+                  <span>Total Shopping Budget (INR, Optional)</span>
+                </span>
+                <input
+                  id="smart-plan-budget"
+                  type="number"
+                  min="0"
+                  value={planBudgetMajor}
+                  disabled={planLoading}
+                  onChange={(e) => setPlanBudgetMajor(e.target.value)}
+                  placeholder="Enter total INR budget (e.g. 6000)"
+                  className="min-h-[40px] w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-3 py-1.5 text-[length:var(--text-small)] text-[var(--color-text-primary)]"
+                />
+              </label>
+
+              <label className="block min-w-0 sm:w-[165px] space-y-1">
+                <span className="text-[12px] font-medium text-[var(--color-text-primary)]">
+                  Store Links
+                </span>
+                <select
+                  id="smart-plan-platform"
+                  value={planPlatform}
+                  disabled={planLoading}
+                  onChange={(e) => setPlanPlatform(e.target.value)}
+                  className="min-h-[40px] w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-3 py-1.5 text-[length:var(--text-small)] text-[var(--color-text-primary)]"
+                >
+                  <option value="all">All Stores</option>
+                  <option value="amazon_india">Amazon India</option>
+                  <option value="myntra">Myntra</option>
+                  <option value="ajio">AJIO</option>
+                </select>
+              </label>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="primary"
+                  loading={planLoading}
+                  disabled={planLoading}
+                  leftIcon={<RefreshCw size={13} />}
+                >
+                  Apply Plan
+                </Button>
+                {planBudgetMajor !== '' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={planLoading}
+                    onClick={() => {
+                      setPlanBudgetMajor('');
+                      fetchShoppingPlan({ force: true, budgetMajorOverride: '' });
+                    }}
+                  >
+                    Clear Budget
+                  </Button>
                 )}
               </div>
-              <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-                {recData?.generation_mode === 'rule_based_fallback'
-                  ? 'Matched using your saved Style DNA, budget, and closet gaps while AI stylist is temporarily busy.'
-                  : 'Ranked against your closet inventory, aesthetics, palette, and budget.'}
-              </p>
-            </div>
+            </form>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                leftIcon={<Compass size={13} />}
-                onClick={() => handleSelectTab('explore')}
-              >
-                Explore Stores
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                loading={recLoading}
-                disabled={recLoading}
-                leftIcon={<RefreshCw size={13} />}
-                onClick={() => fetchPersonalizedPicks({ force: true })}
-              >
-                Refresh Picks
-              </Button>
-            </div>
-          </div>
+            {/* Real Wardrobe Stats, Identified Gaps, and Budget Allocation Summary */}
+            {planData?.wardrobe_stats && (
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--color-border)] pt-3 md:grid-cols-2">
+                <div className="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#55694C]">
+                      Wardrobe Gap Analysis
+                    </span>
+                    <Badge variant="neutral" size="sm">
+                      {planData.wardrobe_stats.total_active_items} active {planData.wardrobe_stats.total_active_items === 1 ? 'item' : 'items'}
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-[var(--color-text-secondary)]">
+                    {planData.wardrobe_stats.sufficiency_note}
+                  </p>
+                  {Array.isArray(planData.identified_gaps) && planData.identified_gaps.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {planData.identified_gaps.map((g) => (
+                        <span
+                          key={g.category}
+                          title={g.reason}
+                          className="inline-flex items-center rounded-full border border-[#B9C5AE] bg-[#DCE4D3]/60 px-2.5 py-0.5 text-[11px] font-medium text-[#2E3C27] capitalize"
+                        >
+                          {g.category} ({g.priority})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
-          {recLoading ? (
-            <div
-              className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
-              aria-busy="true"
-              aria-label="Loading personalized shopping picks"
-            >
-              {[1, 2, 3].map((slot) => (
-                <Skeleton key={slot} variant="card" />
-              ))}
-            </div>
-          ) : recError ? (
+                <div className="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#55694C]">
+                    Smart Budget Planner
+                  </span>
+                  {planData.budget_summary?.has_budget ? (
+                    <div className="space-y-1">
+                      <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">
+                        Total: {formatCurrencyValue(planData.budget_summary.total_budget, planData.budget_summary.currency)} · Allocated:{' '}
+                        {formatCurrencyValue(planData.budget_summary.total_allocated, planData.budget_summary.currency)} · Remaining:{' '}
+                        {formatCurrencyValue(planData.budget_summary.remaining_budget, planData.budget_summary.currency)}
+                      </p>
+                      <p className="text-[11.5px] text-[var(--color-text-secondary)]">
+                        {planData.budget_summary.note}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[12px] text-[var(--color-text-secondary)]">
+                      {planData.budget_summary?.note ||
+                        'Enter an optional INR total budget above to split allocations across priority concepts.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {planError && (
             <ErrorMessage
               variant="info"
-              title="Personalized picks unavailable"
-              message={recError}
-              onDismiss={() => setRecError('')}
+              title="Shopping planner notice"
+              message={planError}
+              onDismiss={() => setPlanError('')}
             />
-          ) : Array.isArray(recData?.recommendations) && recData.recommendations.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
-              {recData.recommendations.slice(0, 6).map((entry) => (
-                <ProductCard
-                  key={`rec-${entry.product.id}`}
-                  product={entry.product}
-                  brandName={
-                    entry.product.brand_name ||
-                    (entry.product.brand_id ? brandMap[entry.product.brand_id] : '')
-                  }
-                  recommendationMeta={entry}
-                  inWishlist={wishlistProductIds.has(entry.product.id)}
-                  isAdding={Boolean(busyProductIds[entry.product.id])}
-                  onAddToWishlist={handleAddToWishlist}
-                  onOpenDetail={setDetailProduct}
-                />
-              ))}
+          )}
+
+          {planLoading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+              <Skeleton variant="card" />
+              <Skeleton variant="card" />
+              <Skeleton variant="card" />
+            </div>
+          ) : Array.isArray(planData?.concepts) && planData.concepts.length > 0 ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {planData.concepts.map((concept) => {
+                const cKey = buildConceptKey(concept.title, concept.category);
+                return (
+                  <ShoppingConceptCard
+                    key={concept.concept_id}
+                    concept={concept}
+                    isSaved={savedConceptKeys.has(cKey)}
+                    isSaving={savingConceptKey === cKey}
+                    onSaveConcept={handleSaveConcept}
+                    activePlatform={planPlatform}
+                  />
+                );
+              })}
             </div>
           ) : (
             <EmptyState
               icon={<Sparkles size={24} />}
-              title="No catalog picks available right now"
-              description="Direct brand catalog items are currently suppressed pending merchant permission. Use Explore Stores to discover personalized outfit ideas across Amazon India, Myntra, and AJIO."
+              title="Ready to build your personalized shopping plan"
+              description="Generate wardrobe gap ideas, duplicate checks, and store search links tailored to your Style DNA."
               primaryAction={{
-                label: products.length > 0 ? 'Browse Catalog' : 'Explore Stores',
-                onClick: () => handleSelectTab(products.length > 0 ? 'catalog' : 'explore'),
+                label: 'Generate Shopping Plan',
+                onClick: () => fetchShoppingPlan({ force: true }),
               }}
             />
           )}
+
+          {/* Optional Authorized Catalog Product Picks (shown only when authorized catalog items exist) */}
+          {Array.isArray(recData?.recommendations) && recData.recommendations.length > 0 && (
+            <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)]">
+                  Authorized Catalog Picks
+                </h3>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={recLoading}
+                  onClick={() => fetchPersonalizedPicks({ force: true })}
+                >
+                  Refresh Catalog Picks
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+                {recData.recommendations.slice(0, 6).map((entry) => (
+                  <ProductCard
+                    key={`rec-${entry.product.id}`}
+                    product={entry.product}
+                    brandName={
+                      entry.product.brand_name ||
+                      (entry.product.brand_id ? brandMap[entry.product.brand_id] : '')
+                    }
+                    recommendationMeta={entry}
+                    inWishlist={wishlistProductIds.has(entry.product.id)}
+                    isAdding={Boolean(busyProductIds[entry.product.id])}
+                    onAddToWishlist={handleAddToWishlist}
+                    onOpenDetail={setDetailProduct}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </section>
+      )}
+
+      {activeTab === 'shop_outfit' && (
+        <ShopTheOutfit
+          closetItems={closetItems}
+          savedOutfits={savedOutfits}
+          selectedItemIds={outfitSelectedIds}
+          selectedOutfitId={outfitSelectedId}
+          occasion={outfitOccasion}
+          budgetMajor={outfitBudgetMajor}
+          platform={outfitPlatform}
+          planData={outfitPlanData}
+          loading={outfitPlanLoading}
+          error={outfitPlanError}
+          savedConceptKeys={savedConceptKeys}
+          savingConceptKey={savingConceptKey}
+          onToggleItem={handleToggleOutfitGarment}
+          onSelectOutfit={handleSelectSavedOutfit}
+          onOccasionChange={setOutfitOccasion}
+          onBudgetChange={setOutfitBudgetMajor}
+          onPlatformChange={setOutfitPlatform}
+          onGenerate={handleGenerateOutfitPlan}
+          onSaveConcept={handleSaveConcept}
+        />
       )}
 
       {activeTab === 'catalog' && (
@@ -911,12 +1340,18 @@ function ShoppingContent() {
           onDismissError={() => setDiscoveryError('')}
           onGenerate={triggerDiscovery}
           onResetFilters={handleResetDiscoveryFilters}
+          savedConceptKeys={savedConceptKeys}
+          savingConceptKey={savingConceptKey}
+          onSaveConcept={handleSaveConcept}
         />
       )}
 
       {activeTab === 'wishlist' && (
         <Wishlist
           items={wishlist}
+          savedConcepts={savedConcepts}
+          conceptNoteDrafts={conceptNoteDrafts}
+          busyConceptIds={busyConceptIds}
           brandMap={brandMap}
           noteDrafts={noteDrafts}
           statusFilter={wishlistStatusFilter}
@@ -931,7 +1366,14 @@ function ShoppingContent() {
           onSaveNotes={handleSaveNotes}
           onToggleStatus={handleToggleStatus}
           onRemove={handleRemoveWishlist}
-          onBrowseCatalog={() => setActiveTab('catalog')}
+          onConceptNoteDraftChange={(conceptId, val) =>
+            setConceptNoteDrafts((prev) => ({ ...prev, [conceptId]: val }))
+          }
+          onSaveConceptNote={handleSaveConceptNote}
+          onRemoveConcept={handleRemoveConcept}
+          onBrowseCatalog={products.length > 0 ? () => setActiveTab('catalog') : null}
+          onExploreStores={() => setActiveTab('explore')}
+          onExplorePlan={() => setActiveTab('for_you')}
         />
       )}
 

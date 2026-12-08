@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from app.modules.closet.models import ClothingItem
     from app.modules.preferences.models import Preference, UserBrand
     from app.modules.recommendations.models import Outfit, OutfitFeedback
-    from app.modules.shopping.models import WishlistItem
+    from app.modules.shopping.models import SavedShoppingConcept, WishlistItem
     from app.modules.style_dna.models import BodyAnalysis, StyleDNA, UserAesthetic
 
 
@@ -128,6 +128,11 @@ class User(Base):
     )
     wishlist_items: Mapped[list[WishlistItem]] = relationship(
         "WishlistItem",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    saved_shopping_concepts: Mapped[list[SavedShoppingConcept]] = relationship(
+        "SavedShoppingConcept",
         back_populates="user",
         cascade="all, delete-orphan",
     )
