@@ -89,8 +89,15 @@ def _bump(counts: dict[str, dict[str, int]], table: str, action: str) -> None:
     counts[table][action] += 1
 
 
-def seed_catalog(db: Session, counts: dict[str, dict[str, int]]) -> dict[str, Any]:
-    """Seed shared aesthetics, brands, and fictional products idempotently."""
+def seed_reference_catalog(
+    db: Session,
+    counts: dict[str, dict[str, int]],
+) -> dict[str, Any]:
+    """Seed canonical aesthetics and brands idempotently (safe for production).
+
+    Preserves existing rows and primary keys and never inserts demonstration users
+    or fictional catalog products.
+    """
     aesthetics_by_name: dict[str, Aesthetic] = {}
     for name, description in AESTHETIC_CATALOG:
         existing = db.scalars(select(Aesthetic).where(Aesthetic.name == name)).first()
@@ -124,6 +131,18 @@ def seed_catalog(db: Session, counts: dict[str, dict[str, int]]) -> dict[str, An
         else:
             brands_by_name[name] = existing_brand
             _bump(counts, "brands", "skipped")
+
+    return {
+        "aesthetics": aesthetics_by_name,
+        "brands": brands_by_name,
+    }
+
+
+def seed_catalog(db: Session, counts: dict[str, dict[str, int]]) -> dict[str, Any]:
+    """Seed shared aesthetics, brands, and fictional demonstration products idempotently."""
+    reference = seed_reference_catalog(db, counts)
+    aesthetics_by_name = reference["aesthetics"]
+    brands_by_name = reference["brands"]
 
     products_list: list[Product] = []
     for idx, (name, category, brand_name, price) in enumerate(PRODUCT_TEMPLATES, start=1):
