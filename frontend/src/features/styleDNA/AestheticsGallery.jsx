@@ -14,6 +14,7 @@ import AestheticSelectionSummary from './AestheticSelectionSummary.jsx';
 import AestheticsGallerySkeleton from './AestheticsGallerySkeleton.jsx';
 import {
   STYLE_DNA_LIMITS,
+  SUPPORTS_INDEPENDENT_AESTHETICS,
   extractStyleDnaError,
   getAestheticsCatalogRequest,
   getStyleDnaRequest,
@@ -203,9 +204,9 @@ function AestheticsGallery() {
     [draftIds, persistedIds]
   );
 
-  const requiresQuestionnaire = Boolean(
-    persistedProfile && !persistedProfile.userType
-  );
+  const requiresQuestionnaire =
+    !SUPPORTS_INDEPENDENT_AESTHETICS &&
+    Boolean(persistedProfile && !persistedProfile.userType);
 
   useEffect(() => {
     if (!isDirty) return undefined;
@@ -432,8 +433,8 @@ function AestheticsGallery() {
   return (
     <div
       className={[
-        'mx-auto w-full max-w-[1060px] min-w-0 space-y-4 sm:space-y-5',
-        showMobileBar ? 'pb-16 md:pb-0' : '',
+        'mx-auto w-full max-w-[1240px] min-w-0 space-y-2.5 min-[360px]:space-y-4 sm:space-y-5',
+        showMobileBar ? 'pb-16 min-[360px]:pb-20 md:pb-0' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -444,9 +445,9 @@ function AestheticsGallery() {
           surface="surface"
           padding="none"
           bordered
-          className="p-3.5 sm:p-5 space-y-2"
+          className="p-2.5 min-[360px]:p-3 sm:p-5 space-y-1 min-[360px]:space-y-1.5 sm:space-y-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 min-[360px]:gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -458,12 +459,15 @@ function AestheticsGallery() {
               Back to Style DNA
             </Button>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-[360px]:gap-2">
               <button
                 type="button"
                 onClick={handleScrollToSummary}
                 aria-label={`View your selected fashion aesthetics (${draftIds.length} selected)`}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1 text-[length:var(--text-caption)] font-semibold text-[var(--color-text-on-primary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-hover)] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(88,107,77,0.34)]"
+                className={[
+                  showMobileBar ? 'hidden min-[360px]:inline-flex' : 'inline-flex',
+                  'min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1 text-[length:var(--text-caption)] font-semibold text-[var(--color-text-on-primary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-hover)] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(88,107,77,0.34)]',
+                ].join(' ')}
               >
                 <span>{draftIds.length} selected</span>
                 <ArrowDown size={13} aria-hidden="true" />
@@ -476,17 +480,17 @@ function AestheticsGallery() {
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5 min-[360px]:space-y-1">
             <p className="text-[11px] sm:text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
               Your personal style journey
             </p>
             <h1
               id="aesthetics-gallery-heading"
-              className="font-heading text-[1.6rem] sm:text-[length:var(--text-h1)] leading-[1.15] text-[var(--color-text-primary)]"
+              className="font-heading text-[1.35rem] min-[360px]:text-[1.45rem] sm:text-[length:var(--text-h1)] leading-[1.15] text-[var(--color-text-primary)]"
             >
               Find your fashion aesthetic.
             </h1>
-            <p className="max-w-[58ch] text-[length:var(--text-small)] sm:text-[length:var(--text-body)] leading-[1.45] sm:leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
+            <p className="max-w-[60ch] text-[0.8125rem] min-[360px]:text-[length:var(--text-small)] sm:text-[length:var(--text-body)] leading-[1.35] min-[360px]:leading-[1.4] sm:leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
               Explore different looks below and choose the aesthetics that best reflect your personal style.
               {showLimitHint
                 ? ` You can select up to ${STYLE_DNA_LIMITS.AESTHETICS_MAX} aesthetics.`
@@ -511,14 +515,16 @@ function AestheticsGallery() {
         <div
           role="group"
           aria-label="Selectable fashion aesthetics"
-          className="grid grid-cols-1 min-[375px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5"
+          aria-busy={isSaving}
+          className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5 xl:gap-6"
         >
-          {catalog.map((aesthetic) => (
+          {catalog.map((aesthetic, index) => (
             <AestheticCard
               key={aesthetic.id}
               aesthetic={aesthetic}
               isSelected={draftIdSet.has(aesthetic.id)}
               disabled={isSaving}
+              prioritizeImage={index < 3}
               onToggle={handleToggleAesthetic}
             />
           ))}
@@ -557,13 +563,13 @@ function AestheticsGallery() {
           style={{
             bottom: 'calc(57px + env(safe-area-inset-bottom, 0px))',
           }}
-          className="fixed inset-x-0 z-[150] px-3 pb-2 md:hidden pointer-events-none"
+          className="fixed inset-x-0 z-[150] px-2 min-[360px]:px-3 pb-1.5 min-[360px]:pb-2 md:hidden pointer-events-none"
         >
-          <div className="pointer-events-auto mx-auto flex max-w-[540px] items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-strong)] bg-[var(--color-surface)]/95 px-3 py-1.5 shadow-[var(--shadow-md)] backdrop-blur-[4px]">
-            <div className="min-w-0 flex items-center gap-1.5 text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
+          <div className="pointer-events-auto mx-auto flex max-w-[540px] items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-strong)] bg-[var(--color-surface)]/95 px-2.5 min-[360px]:px-3 py-1 min-[360px]:py-1.5 shadow-[var(--shadow-md)] backdrop-blur-[4px]">
+            <div className="min-w-0 flex items-center gap-1.5 text-[0.8125rem] min-[360px]:text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
               <span className="truncate">{draftIds.length} selected</span>
               {isDirty && (
-                <span className="shrink-0 text-[length:var(--text-caption)] font-semibold text-[var(--color-warning)]">
+                <span className="shrink-0 text-[11px] min-[360px]:text-[length:var(--text-caption)] font-semibold text-[var(--color-warning)]">
                   &middot; Unsaved
                 </span>
               )}
@@ -573,7 +579,7 @@ function AestheticsGallery() {
               type="button"
               onClick={handleScrollToSummary}
               aria-label={`View your selected fashion aesthetics (${draftIds.length} selected)`}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] bg-[var(--color-primary)] px-3 py-1.5 text-[length:var(--text-caption)] font-semibold text-[var(--color-text-on-primary)] whitespace-nowrap transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-hover)] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(88,107,77,0.34)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] bg-[var(--color-primary)] px-2.5 min-[360px]:px-3 py-1.5 text-[length:var(--text-caption)] font-semibold text-[var(--color-text-on-primary)] whitespace-nowrap transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-hover)] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(88,107,77,0.34)]"
             >
               <span>View selection</span>
               <ArrowRight size={13} aria-hidden="true" />

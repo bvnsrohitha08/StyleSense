@@ -1,18 +1,26 @@
-import apiClient from '../../services/api.js';
+import apiClient, {
+  clearAccessToken,
+  getAccessToken,
+  isRealBackendMode,
+  setAccessToken,
+} from '../../services/api.js';
 
 /**
  * Environment-aligned authentication endpoints.
- * Defaults match the standalone FastAPI mock API (/api/auth/*) and remain
- * configurable for upcoming real backend /api/v1 alignment.
+ * Defaults target the FastAPI backend (/api/v1/auth/*).
  */
 export const AUTH_ENDPOINTS = {
   REGISTER: '/auth/register',
   LOGIN: '/auth/login',
   LOGOUT: '/auth/logout',
-  PROFILE: import.meta.env.VITE_AUTH_PROFILE_PATH || '/auth/profile',
+  PROFILE:
+    import.meta.env.VITE_AUTH_PROFILE_PATH ||
+    (isRealBackendMode() ? '/auth/me' : '/auth/profile'),
   FORGOT_PASSWORD: '/auth/forgot-password',
   RESET_PASSWORD: '/auth/reset-password',
 };
+
+export const PASSWORD_RECOVERY_SUPPORTED = !isRealBackendMode();
 
 /**
  * Explicit development-only client-side mock toggle.
@@ -24,25 +32,26 @@ export const isDevAuthMockEnabled = () =>
 let devMockUser = null;
 
 function normalizeUser(payload) {
-  const candidate = payload?.user || payload?.data?.user || payload?.data || payload;
+  const candidate =
+    payload?.user || payload?.data?.user || payload?.data || payload;
   if (!candidate || typeof candidate !== 'object' || !candidate.email) {
     return null;
   }
   return {
-    id: candidate.id || candidate.user_id || 'user',
+    id: candidate.id ?? candidate.user_id ?? null,
     fullName:
       candidate.fullName ||
       candidate.full_name ||
       candidate.name ||
       'StyleSense Member',
     email: candidate.email,
+    isActive:
+      typeof candidate.is_active === 'boolean' ? candidate.is_active : true,
   };
 }
 
 function extractValidationDetail(detail) {
-  if (typeof detail === 'string') {
-    return detail.trim();
-  }
+  if (typeof detail === 'string') return detail.trim();
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0];
     if (typeof first === 'string') return first.trim();
@@ -60,14 +69,21 @@ export function extractAuthError(error, fallbackMessage) {
     return error.message;
   }
 
+  if (error.code === 'UNSUPPORTED_CAPABILITY' && error.message) {
+    return error.message;
+  }
+
   const status = error.response?.status;
   const data = error.response?.data;
   const serverMessage =
     data?.message ||
     data?.error ||
-    extractValidationDetail(data?.detail) ||
-    extractValidationDetail(data?.errors);
+    extractValidationDetail(data?.errors) ||
+    extractValidationDetail(data?.detail);
 
+  if (status === 400) {
+    return serverMessage || 'Invalid request. Please check your details and try again.';
+  }
   if (status === 401) {
     return (
       serverMessage ||
@@ -77,10 +93,13 @@ export function extractAuthError(error, fallbackMessage) {
   if (status === 403) {
     return serverMessage || 'Your account does not have permission to continue.';
   }
+  if (status === 404) {
+    return serverMessage || 'Requested authentication resource was not found.';
+  }
   if (status === 409) {
     return (
       serverMessage ||
-      'Unable to complete registration with the details provided.'
+      'An account with this email address already exists.'
     );
   }
   if (status === 422 && serverMessage) {
@@ -89,14 +108,20 @@ export function extractAuthError(error, fallbackMessage) {
   if (status === 429) {
     return 'Too many attempts. Please wait a moment before trying again.';
   }
+  if (status >= 500) {
+    return (
+      serverMessage ||
+      'StyleSense is experiencing a temporary server issue. Please try again shortly.'
+    );
+  }
   if (status && serverMessage) {
     return serverMessage;
   }
   if (error.code === 'ECONNABORTED') {
-    return 'The request timed out. Ensure the API server is responding and try again.';
+    return 'The request timed out while reaching StyleSense. Please try again.';
   }
   if (error.code === 'ERR_NETWORK' || !error.response) {
-    return 'Unable to reach the StyleSense authentication server. Ensure the API server is running and try again.';
+    return "We're having trouble connecting to StyleSense right now. Please try again in a moment.";
   }
   return fallbackMessage;
 }
@@ -111,11 +136,40 @@ export async function loginRequest({ email, password }) {
     return { user: devMockUser, isMock: true };
   }
 
+  clearAccessToken();
+
   const response = await apiClient.post(AUTH_ENDPOINTS.LOGIN, {
     email: email.trim().toLowerCase(),
     password,
   });
-  return { user: normalizeUser(response.data), isMock: false };
+
+  const accessToken = response.data?.access_token;
+  if (typeof accessToken === 'string' && accessToken.trim()) {
+    setAccessToken(accessToken, response.data?.expires_in);
+    try {
+      const profileResponse = await apiClient.get(AUTH_ENDPOINTS.PROFILE);
+      const user = normalizeUser(profileResponse.data);
+      if (!user) {
+        clearAccessToken();
+        throw new Error(
+          'Sign in succeeded, but your user profile could not be loaded.'
+        );
+      }
+      return { user, isMock: false };
+    } catch (profileError) {
+      clearAccessToken();
+      throw profileError;
+    }
+  }
+
+  // Cookie-based mock API fallback shape when explicitly configured via VITE_API_BASE_URL
+  if (!isRealBackendMode()) {
+    return { user: normalizeUser(response.data), isMock: false };
+  }
+
+  throw new Error(
+    'Sign in succeeded, but no valid session token was returned by the server.'
+  );
 }
 
 export async function registerRequest({ fullName, email, password }) {
@@ -128,10 +182,23 @@ export async function registerRequest({ fullName, email, password }) {
     return { user: devMockUser, isMock: true };
   }
 
+  const normalizedName = fullName.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (isRealBackendMode()) {
+    await apiClient.post(AUTH_ENDPOINTS.REGISTER, {
+      name: normalizedName,
+      email: normalizedEmail,
+      password,
+    });
+    // Real backend registration returns UserProfileResponse without JWT; perform a genuine login.
+    return loginRequest({ email: normalizedEmail, password });
+  }
+
   const response = await apiClient.post(AUTH_ENDPOINTS.REGISTER, {
-    fullName: fullName.trim(),
-    full_name: fullName.trim(),
-    email: email.trim().toLowerCase(),
+    fullName: normalizedName,
+    full_name: normalizedName,
+    email: normalizedEmail,
     password,
   });
   return { user: normalizeUser(response.data), isMock: false };
@@ -140,10 +207,17 @@ export async function registerRequest({ fullName, email, password }) {
 export async function logoutRequest() {
   if (isDevAuthMockEnabled()) {
     devMockUser = null;
+    clearAccessToken();
     return { isMock: true };
   }
 
-  await apiClient.post(AUTH_ENDPOINTS.LOGOUT);
+  try {
+    if (!isRealBackendMode() || getAccessToken()) {
+      await apiClient.post(AUTH_ENDPOINTS.LOGOUT);
+    }
+  } finally {
+    clearAccessToken();
+  }
   return { isMock: false };
 }
 
@@ -152,8 +226,21 @@ export async function getCurrentUserRequest() {
     return { user: devMockUser, isMock: true };
   }
 
-  const response = await apiClient.get(AUTH_ENDPOINTS.PROFILE);
-  return { user: normalizeUser(response.data), isMock: false };
+  if (isRealBackendMode() && !getAccessToken()) {
+    return { user: null, isMock: false };
+  }
+
+  try {
+    const response = await apiClient.get(AUTH_ENDPOINTS.PROFILE);
+    return { user: normalizeUser(response.data), isMock: false };
+  } catch (error) {
+    const status = error?.response?.status;
+    if (status === 401 || status === 403) {
+      clearAccessToken();
+      return { user: null, isMock: false };
+    }
+    throw error;
+  }
 }
 
 export async function forgotPasswordRequest({ email }) {
@@ -163,6 +250,14 @@ export async function forgotPasswordRequest({ email }) {
         'If an account exists for that email address, password reset instructions have been sent.',
       isMock: true,
     };
+  }
+
+  if (!PASSWORD_RECOVERY_SUPPORTED) {
+    const err = new Error(
+      'Password recovery is not available on this server yet.'
+    );
+    err.code = 'UNSUPPORTED_CAPABILITY';
+    throw err;
   }
 
   const response = await apiClient.post(AUTH_ENDPOINTS.FORGOT_PASSWORD, {
@@ -178,25 +273,19 @@ export async function forgotPasswordRequest({ email }) {
 
 export async function resetPasswordRequest({ token, password }) {
   if (isDevAuthMockEnabled()) {
-    if (token === 'expired') {
-      const err = new Error(
-        'This password reset link has expired. Please request a new one.'
-      );
-      err.isMockError = true;
-      throw err;
-    }
-    if (token === 'invalid') {
-      const err = new Error(
-        'This password reset link is invalid. Please request a new one.'
-      );
-      err.isMockError = true;
-      throw err;
-    }
     return {
       message:
         'Your password has been updated. You can now sign in with your new password.',
       isMock: true,
     };
+  }
+
+  if (!PASSWORD_RECOVERY_SUPPORTED) {
+    const err = new Error(
+      'Password recovery is not available on this server yet.'
+    );
+    err.code = 'UNSUPPORTED_CAPABILITY';
+    throw err;
   }
 
   const response = await apiClient.post(AUTH_ENDPOINTS.RESET_PASSWORD, {

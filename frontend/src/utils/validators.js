@@ -24,6 +24,9 @@ export function validateNewPassword(value) {
   if (pwd.length < PASSWORD_MIN_LENGTH) {
     return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
   }
+  if (typeof TextEncoder !== 'undefined' && new TextEncoder().encode(pwd).length > 72) {
+    return 'Password must be 72 bytes or fewer.';
+  }
   return true;
 }
 

@@ -9,6 +9,7 @@ import Input from '../../components/common/Input.jsx';
 import { ROUTES } from '../../utils/constants.js';
 import { validateEmail } from '../../utils/validators.js';
 import {
+  PASSWORD_RECOVERY_SUPPORTED,
   extractAuthError,
   forgotPasswordRequest,
 } from './authApi.js';
@@ -30,7 +31,7 @@ function ForgotPassword() {
   });
 
   const onSubmit = async (values) => {
-    if (isSubmitting) return;
+    if (isSubmitting || !PASSWORD_RECOVERY_SUPPORTED) return;
     setSubmitError('');
     setSuccessMessage('');
 
@@ -70,6 +71,14 @@ function ForgotPassword() {
         noValidate
         className="auth-form"
       >
+        {!PASSWORD_RECOVERY_SUPPORTED && (
+          <ErrorMessage
+            variant="info"
+            title="Password recovery unavailable"
+            message="Automated password reset emails are not yet supported on this server. Please sign in with your password or create a new account if needed."
+          />
+        )}
+
         {submitError && (
           <ErrorMessage
             variant="error"
@@ -107,7 +116,7 @@ function ForgotPassword() {
           size="lg"
           fullWidth
           loading={isSubmitting}
-          disabled={isSubmitting}
+          disabled={isSubmitting || !PASSWORD_RECOVERY_SUPPORTED}
         >
           {isSubmitting ? 'Sending instructions...' : 'Send reset instructions'}
         </Button>

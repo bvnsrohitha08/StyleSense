@@ -152,77 +152,83 @@ export const COLOR_PALETTE_OPTIONS = COLOR_PALETTE_GROUPS.flatMap(
 );
 
 export const AESTHETIC_MEDIA_BY_NAME = {
-  minimalist: {
-    imageUrl: '/images/landing/aesthetic-minimalist.jpg',
+  athleisure: {
+    imageUrl: '/images/aesthetics/athleisure.jpg',
     altText:
-      'Minimalist ivory wool overcoat layered over a textured neutral knit and tailored trousers',
-    objectPosition: 'object-top',
+      'Athleisure charcoal cropped zip track jacket over a ribbed oat top, sleek sage-slate leggings, and crisp white sneakers',
+    objectPosition: '50% 8%',
   },
-  streetwear: {
-    imageUrl: '/images/landing/aesthetic-streetwear.jpg',
+  bohemian: {
+    imageUrl: '/images/aesthetics/bohemian.jpg',
     altText:
-      'Streetwear oversized charcoal graphic crewneck paired with olive cargo trousers and sneakers',
-    objectPosition: 'object-top',
-  },
-  'old money': {
-    imageUrl: '/images/landing/aesthetic-vintage.jpg',
-    altText:
-      'Old Money warm heritage corduroy overshirt layered with a fine ivory turtleneck, gold jewelry, and tailored wool trousers',
-    objectPosition: 'object-top',
+      'Bohemian embroidered terracotta blouse with an earthy ochre tiered skirt, woven raffia bag, and layered brass bangles',
+    objectPosition: '50% 8%',
   },
   casual: {
     imageUrl: '/images/landing/stylist-preview.jpg',
     altText:
       'Casual olive cotton overshirt over a relaxed collared shirt paired with everyday blue denim jeans and white sneakers',
-    objectPosition: 'object-top',
-  },
-  'smart casual': {
-    imageUrl: '/images/landing/aesthetic-smart-casual.jpg',
-    altText:
-      'Smart Casual olive linen blazer layered over a cream knit top and tailored taupe trousers',
-    objectPosition: 'object-top',
-  },
-  formal: {
-    imageUrl: '/images/landing/aesthetic-ethnic.jpg',
-    altText:
-      'Formal structured sage tailored occasion vest styled over crisp ivory garments',
-    objectPosition: 'object-top',
+    objectPosition: '50% 8%',
   },
   classic: {
     imageUrl: '/images/landing/aesthetic-classic.jpg',
     altText:
-      'Classic structured navy blazer over a crisp white shirt with charcoal wool trousers and loafers',
-    objectPosition: 'object-top',
+      'Classic structured navy blazer over a crisp white shirt with charcoal wool trousers and leather loafers',
+    objectPosition: '50% 10%',
   },
   contemporary: {
-    imageUrl: '/images/landing/hero-streetwear.jpg',
+    imageUrl: '/images/aesthetics/contemporary.jpg',
     altText:
-      'Contemporary olive structured jacket, wide cream trousers, and minimalist leather sneakers',
-    objectPosition: 'object-top',
+      'Contemporary sculptural slate asymmetrical cropped trench over an ink-black mock-neck knit and wide ivory trousers',
+    objectPosition: '50% 10%',
+  },
+  formal: {
+    imageUrl: '/images/aesthetics/formal.jpg',
+    altText:
+      'Formal tailored midnight-black worsted wool two-piece business suit with crisp white dress shirt and silk tie',
+    objectPosition: '50% 8%',
+  },
+  minimalist: {
+    imageUrl: '/images/landing/aesthetic-minimalist.jpg',
+    altText:
+      'Minimalist monochrome ivory wool overcoat layered over a textured cream knit and tailored trousers',
+    objectPosition: '50% 10%',
+  },
+  'old money': {
+    imageUrl: '/images/aesthetics/old-money.jpg',
+    altText:
+      'Old Money cream cable-knit cashmere sweater layered over a striped Oxford shirt and pleated camel wool trousers',
+    objectPosition: '50% 12%',
+  },
+  'smart casual': {
+    imageUrl: '/images/landing/aesthetic-smart-casual.jpg',
+    altText:
+      'Smart Casual olive linen blazer layered over a cream knit top and relaxed taupe trousers',
+    objectPosition: '50% 8%',
+  },
+  streetwear: {
+    imageUrl: '/images/landing/aesthetic-streetwear.jpg',
+    altText:
+      'Streetwear oversized charcoal graphic sweatshirt paired with olive cargo trousers and sneakers',
+    objectPosition: '50% 8%',
   },
   vintage: {
     imageUrl: '/images/landing/aesthetic-vintage.jpg',
     altText:
-      'Vintage warm rust corduroy overshirt styled with a ribbed cream turtleneck and tailored trousers',
-    objectPosition: 'object-top',
+      'Vintage warm rust corduroy overshirt styled with a ribbed cream turtleneck and heritage wool trousers',
+    objectPosition: '50% 14%',
+  },
+  y2k: {
+    imageUrl: '/images/aesthetics/y2k.jpg',
+    altText:
+      'Y2K sky-blue ringer baby tee, low-slung wide-leg indigo cargo denim, tinted oval sunglasses, and silver shoulder bag',
+    objectPosition: '50% 10%',
   },
   'ethnic fusion': {
     imageUrl: '/images/landing/aesthetic-ethnic.jpg',
     altText:
       'Ethnic Fusion sage bandhgala waistcoat paired with cream tailored separates',
-    objectPosition: 'object-top',
-  },
-  bohemian: {
-    imageUrl: '/images/landing/hero-casual.jpg',
-    altText:
-      'Bohemian relaxed cream linen overshirt over oatmeal cotton textures in warm window daylight',
-    objectPosition: 'object-top',
-  },
-  athleisure: {
-    imageUrl: '/images/landing/hero-minimalist.jpg',
-    altText:
-      'Athleisure relaxed cream blazer over light knitwear and comfortable wide trousers',
-    objectPosition: 'object-top',
+    objectPosition: '50% 8%',
   },
 };
 
@@ -279,7 +285,7 @@ export const PERSONALIZATION_PILLARS = [
     title: 'Brands and comfort',
     description: 'Fit tolerances, fabric priorities, and trusted labels.',
     icon: SlidersHorizontal,
-    status: 'Coming soon',
+    status: 'Available',
   },
   {
     key: 'recommendations',

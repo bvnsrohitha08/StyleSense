@@ -5,7 +5,7 @@ import {
   useState,
 } from 'react';
 import { AuthContext } from './authContextObject.js';
-import { setUnauthorizedHandler } from '../services/api.js';
+import { clearAccessToken, setUnauthorizedHandler } from '../services/api.js';
 import {
   extractAuthError,
   getCurrentUserRequest,
@@ -65,9 +65,14 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      setUser(null);
+      clearAccessToken();
       setIsMockSession(false);
-      setSessionNotice('Your session has expired. Please sign in again.');
+      setUser((prev) => {
+        if (prev) {
+          setSessionNotice('Your session has expired. Please sign in again.');
+        }
+        return null;
+      });
     });
 
     return () => {
@@ -131,6 +136,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Clear local session state even if network call fails
     } finally {
+      clearAccessToken();
       setUser(null);
       setIsMockSession(false);
     }

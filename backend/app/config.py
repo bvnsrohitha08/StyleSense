@@ -113,6 +113,9 @@ class Settings(BaseSettings):
         le=120.0,
         alias="AI_TIMEOUT_SECONDS",
     )
+    cloudinary_cloud_name: str = Field(default="", alias="CLOUDINARY_CLOUD_NAME")
+    cloudinary_api_key: str = Field(default="", alias="CLOUDINARY_API_KEY")
+    cloudinary_api_secret: str = Field(default="", alias="CLOUDINARY_API_SECRET")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

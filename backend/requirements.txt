@@ -14,3 +14,6 @@ bcrypt==5.1.0
 # Testing
 pytest==9.2.0
 httpx==0.29.0
+
+# Media storage
+cloudinary==1.47.0

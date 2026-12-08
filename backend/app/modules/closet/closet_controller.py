@@ -8,6 +8,7 @@ from app.modules.closet.closet_service import (
     create_user_closet_item,
     delete_user_closet_item,
     get_user_closet_item,
+    get_user_closet_item_image,
     list_user_closet_items,
     update_user_closet_item,
     update_user_closet_item_media,
@@ -113,6 +114,14 @@ def upload_closet_item_image_controller(
         content_type=content_type,
     )
     return ClothingItemResponse.model_validate(item)
+
+
+def get_closet_item_image_controller(
+    db: Session,
+    user_id: int,
+    item_id: int,
+) -> tuple[bytes, str]:
+    return get_user_closet_item_image(db, user_id, item_id)
 
 
 def delete_closet_item_controller(

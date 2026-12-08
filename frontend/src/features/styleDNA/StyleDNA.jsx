@@ -8,6 +8,7 @@ import {
   Edit3,
   Fingerprint,
   RefreshCw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
@@ -16,6 +17,13 @@ import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
 import Loader from '../../components/common/Loader.jsx';
 import Skeleton from '../../components/common/Skeleton.jsx';
+import { getUserPreferencesBundleRequest } from '../preferences/preferencesApi.js';
+import {
+  formatBudgetRangeLabel,
+  formatComfortLabels,
+  formatFabricLabel,
+  formatFitLabel,
+} from '../preferences/preferencesConfig.js';
 import {
   extractStyleDnaError,
   getStyleDnaRequest,
@@ -60,9 +68,8 @@ function StyleDNA() {
   const [profile, setProfile] = useState(
     () => initialRouteState?.verifiedProfile || null
   );
-  const [isLoading, setIsLoading] = useState(
-    () => !initialRouteState?.verifiedProfile
-  );
+  const [preferences, setPreferences] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [mode, setMode] = useState('intro'); // 'intro' | 'quiz'
   const [quizInitialStep, setQuizInitialStep] = useState(0);
@@ -112,43 +119,59 @@ function StyleDNA() {
   const loadStyleDna = useCallback(async () => {
     setIsLoading(true);
     setLoadError('');
-    try {
-      const data = await getStyleDnaRequest();
-      setProfile(data);
-    } catch (error) {
+    const [dnaResult, prefsResult] = await Promise.allSettled([
+      getStyleDnaRequest(),
+      getUserPreferencesBundleRequest(),
+    ]);
+
+    if (dnaResult.status === 'fulfilled') {
+      setProfile(dnaResult.value);
+    } else {
       setLoadError(
         extractStyleDnaError(
-          error,
+          dnaResult.reason,
           'Unable to load your Style DNA profile right now.'
         )
       );
-    } finally {
-      setIsLoading(false);
     }
+
+    if (prefsResult.status === 'fulfilled') {
+      setPreferences(prefsResult.value);
+    } else {
+      setPreferences(null);
+    }
+
+    setIsLoading(false);
   }, []);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      try {
-        const data = await getStyleDnaRequest();
-        if (active) {
-          setProfile(data);
-        }
-      } catch (error) {
-        if (active) {
-          setLoadError(
-            extractStyleDnaError(
-              error,
-              'Unable to load your Style DNA profile right now.'
-            )
-          );
-        }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-        }
+      const [dnaResult, prefsResult] = await Promise.allSettled([
+        getStyleDnaRequest(),
+        getUserPreferencesBundleRequest(),
+      ]);
+
+      if (!active) return;
+
+      if (dnaResult.status === 'fulfilled') {
+        setProfile(dnaResult.value);
+      } else {
+        setLoadError(
+          extractStyleDnaError(
+            dnaResult.reason,
+            'Unable to load your Style DNA profile right now.'
+          )
+        );
       }
+
+      if (prefsResult.status === 'fulfilled') {
+        setPreferences(prefsResult.value);
+      } else {
+        setPreferences(null);
+      }
+
+      setIsLoading(false);
     })();
     return () => {
       active = false;
@@ -226,8 +249,18 @@ function StyleDNA() {
   }
 
   const hasSavedProfile = Boolean(profile?.hasSavedProfile);
+  const hasSavedPreferences = Boolean(preferences?.hasSavedPreferences);
   const isIncomplete = Boolean(profile?.isIncomplete);
   const formattedUpdated = formatUpdatedAt(profile?.updatedAt);
+  const budgetSummaryLabel = preferences
+    ? formatBudgetRangeLabel(
+        preferences.budgetMinRupees,
+        preferences.budgetMaxRupees
+      )
+    : '';
+  const comfortSummaryLabels = preferences
+    ? formatComfortLabels(preferences.comfortKeys)
+    : [];
 
   const primaryCtaLabel = !hasSavedProfile
     ? 'Begin Style DNA'
@@ -485,22 +518,159 @@ function StyleDNA() {
                 </div>
               </div>
             </div>
+
+            {/* Integrated Brands & Comfort Preferences Summary */}
+            <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Brands &amp; Comfort Preferences
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<SlidersHorizontal size={14} />}
+                  onClick={() => navigate(ROUTES.PREFERENCES)}
+                >
+                  {hasSavedPreferences ? 'Edit Preferences' : 'Set Preferences'}
+                </Button>
+              </div>
+
+              {hasSavedPreferences ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[length:var(--text-small)]">
+                  {preferences.brands.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Preferred Brands
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.brands.map((brand) => (
+                          <Badge key={brand.id} variant="neutral" size="sm">
+                            {brand.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(preferences.preferredFit || budgetSummaryLabel) && (
+                    <div className="space-y-1">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Fit &amp; Budget
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.preferredFit && (
+                          <Badge variant="neutral" size="sm">
+                            {formatFitLabel(preferences.preferredFit)}
+                          </Badge>
+                        )}
+                        {budgetSummaryLabel && (
+                          <Badge variant="neutral" size="sm">
+                            {budgetSummaryLabel}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {(preferences.preferredFabrics.length > 0 || comfortSummaryLabels.length > 0) && (
+                    <div className="space-y-1 md:col-span-2">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Fabrics &amp; Comfort
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.preferredFabrics.map((fabric) => (
+                          <Badge key={fabric} variant="neutral" size="sm">
+                            {formatFabricLabel(fabric)}
+                          </Badge>
+                        ))}
+                        {comfortSummaryLabels.map((label) => (
+                          <Badge key={label} variant="primary" size="sm">
+                            {label}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                  No brand, fit, fabric, comfort, or INR budget preferences saved yet. Personalize your wardrobe comfort tolerances anytime.
+                </p>
+              )}
+            </div>
           </Card>
         ) : (
-          <EmptyState
-            icon={<Fingerprint size={22} />}
-            title="No Style DNA saved yet"
-            description="Complete the short interactive questionnaire to record your wardrobe identity, colour palette, and styling direction, or browse our visual fashion aesthetics gallery."
-            primaryAction={{
-              label: 'Start questionnaire',
-              onClick: () => handleOpenQuiz(0),
-            }}
-            secondaryAction={{
-              label: 'Explore Fashion Aesthetics',
-              icon: <Compass size={16} />,
-              onClick: () => navigate(ROUTES.STYLE_DNA_AESTHETICS),
-            }}
-          />
+          <div className="space-y-4">
+            <EmptyState
+              icon={<Fingerprint size={22} />}
+              title="No Style DNA saved yet"
+              description="Complete the short interactive questionnaire to record your wardrobe identity, colour palette, and styling direction, or browse our visual fashion aesthetics gallery."
+              primaryAction={{
+                label: 'Start questionnaire',
+                onClick: () => handleOpenQuiz(0),
+              }}
+              secondaryAction={{
+                label: 'Explore Fashion Aesthetics',
+                icon: <Compass size={16} />,
+                onClick: () => navigate(ROUTES.STYLE_DNA_AESTHETICS),
+              }}
+            />
+
+            <Card surface="surface" padding="none" bordered className="p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+                    Brands &amp; Comfort Preferences
+                  </p>
+                  <h3 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)]">
+                    {hasSavedPreferences
+                      ? 'Saved comfort & brand profile'
+                      : 'Add your preferred brands, fits, fabrics, and INR budget'}
+                  </h3>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<SlidersHorizontal size={14} />}
+                  onClick={() => navigate(ROUTES.PREFERENCES)}
+                >
+                  {hasSavedPreferences ? 'Edit Preferences' : 'Manage Preferences'}
+                </Button>
+              </div>
+
+              {hasSavedPreferences && (
+                <div className="flex flex-wrap gap-1.5">
+                  {preferences.brands.map((brand) => (
+                    <Badge key={brand.id} variant="neutral" size="sm">
+                      {brand.name}
+                    </Badge>
+                  ))}
+                  {preferences.preferredFit && (
+                    <Badge variant="neutral" size="sm">
+                      {formatFitLabel(preferences.preferredFit)}
+                    </Badge>
+                  )}
+                  {preferences.preferredFabrics.map((fabric) => (
+                    <Badge key={fabric} variant="neutral" size="sm">
+                      {formatFabricLabel(fabric)}
+                    </Badge>
+                  ))}
+                  {comfortSummaryLabels.map((label) => (
+                    <Badge key={label} variant="primary" size="sm">
+                      {label}
+                    </Badge>
+                  ))}
+                  {budgetSummaryLabel && (
+                    <Badge variant="neutral" size="sm">
+                      {budgetSummaryLabel}
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </Card>
+          </div>
         )}
       </section>
 
