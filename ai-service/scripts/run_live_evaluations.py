@@ -22,6 +22,7 @@ from app.utils.image_input import validate_image_reference
 
 CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "assistant_quality_cases.json"
 VISION_CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "vision_image_cases.json"
+REAL_VISION_CASES_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "real_vision_cases.json"
 OUTFIT_CASE_PATH = AI_SERVICE_ROOT / "data" / "evaluation" / "outfit_recommendation_case.json"
 RESULTS_DIR = AI_SERVICE_ROOT / "data" / "evaluation" / "results"
 
@@ -61,12 +62,21 @@ def _run_text_case(case: dict) -> dict:
     }
 
 
+def _find_vision_case(image_path: Path) -> dict | None:
+    for manifest_path in (VISION_CASES_PATH, REAL_VISION_CASES_PATH):
+        manifest_cases = json.loads(manifest_path.read_text(encoding="utf-8"))["cases"]
+        expected_case = next(
+            (item for item in manifest_cases if Path(item["image_file"]).name == image_path.name),
+            None,
+        )
+        if expected_case:
+            split = expected_case.get("split", "synthetic_smoke" if manifest_path == VISION_CASES_PATH else "custom")
+            return {**expected_case, "split": split}
+    return None
+
+
 def _run_vision_case(image_path: Path) -> dict:
-    manifest_cases = json.loads(VISION_CASES_PATH.read_text(encoding="utf-8"))["cases"]
-    expected_case = next(
-        (item for item in manifest_cases if item["image_file"] == image_path.name),
-        None,
-    )
+    expected_case = _find_vision_case(image_path)
     metrics: dict[str, int | float | None] = {}
     started = perf_counter()
     response = analyze_image(
@@ -83,10 +93,16 @@ def _run_vision_case(image_path: Path) -> dict:
             "items": response_items,
             "uncertainties": response.uncertainties,
         },
+        "benchmark_split": expected_case.get("split", "custom") if expected_case else "custom",
         "expected_visible_items": expected_case["expected_visible_items"] if expected_case else None,
         "synthetic_label_matches": (
             _score_visible_items(expected_case["expected_visible_items"], response_items)
-            if expected_case
+            if expected_case and expected_case["split"] == "synthetic_smoke"
+            else None
+        ),
+        "real_photo_label_matches": (
+            _score_visible_items(expected_case["expected_visible_items"], response_items)
+            if expected_case and expected_case["split"] == "real_photo_sanity"
             else None
         ),
         "end_to_end_seconds": round(perf_counter() - started, 4),
@@ -131,7 +147,7 @@ def _normalize_label(value: str) -> str:
 
 
 def _score_visible_items(expected: list[dict], predicted: list[dict]) -> dict[str, int | float]:
-    """Report only alias-based category/color matches for the tiny synthetic set."""
+    """Report alias-based category/color matches as a small-set sanity check."""
     used_predictions: set[int] = set()
     category_matches = 0
     color_matches = 0
@@ -175,7 +191,7 @@ def _score_visible_items(expected: list[dict], predicted: list[dict]) -> dict[st
         "joint_item_matches": joint_matches,
         "extra_prediction_count": max(0, len(predicted) - joint_matches),
         "joint_match_rate": round(joint_matches / expected_count, 3) if expected_count else 0.0,
-        "scope": "synthetic alias-based sanity metric; not real-world accuracy",
+        "scope": "alias-based sanity metric for this small labeled set; not general accuracy",
     }
 
 
@@ -188,6 +204,11 @@ def main() -> int:
         help="optional consented or checked-in JPEG/PNG/WebP image for Qwen (repeat for multiple images)",
     )
     parser.add_argument("--vision-only", action="store_true", help="skip the text cases and only evaluate supplied images")
+    parser.add_argument(
+        "--vision-set",
+        choices=("real", "synthetic"),
+        help="run every image in a checked-in vision set; implies --vision-only",
+    )
     parser.add_argument("--outfit-only", action="store_true", help="run only the structured wardrobe recommendation case")
     args = parser.parse_args()
     if not GROQ_API_KEY:
@@ -195,12 +216,15 @@ def main() -> int:
         return 2
     if args.image and any(not image.expanduser().is_file() for image in args.image):
         parser.error("each --image must refer to an existing local image file")
-    if args.vision_only and not args.image:
-        parser.error("--vision-only requires at least one --image")
+    if args.vision_set and args.image:
+        parser.error("--vision-set cannot be combined with --image")
+    if args.vision_only and not args.image and not args.vision_set:
+        parser.error("--vision-only requires --image or --vision-set")
 
-    if args.vision_only and args.outfit_only:
-        parser.error("--vision-only and --outfit-only cannot be combined")
-    cases = [] if args.vision_only or args.outfit_only else json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    if (args.vision_only or args.vision_set) and args.outfit_only:
+        parser.error("vision-only mode and --outfit-only cannot be combined")
+    vision_only = args.vision_only or args.vision_set is not None
+    cases = [] if vision_only or args.outfit_only else json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
     text_results: list[dict] = []
     failed = False
     for case in cases:
@@ -213,7 +237,12 @@ def main() -> int:
         print(f"text {case['id']}: {'ok' if 'response' in result else result['error_type']}")
 
     vision_results: list[dict] = []
-    for image in args.image or []:
+    vision_images = args.image or []
+    if args.vision_set:
+        manifest_path = REAL_VISION_CASES_PATH if args.vision_set == "real" else VISION_CASES_PATH
+        cases_path = json.loads(manifest_path.read_text(encoding="utf-8"))["cases"]
+        vision_images = [AI_SERVICE_ROOT / "data" / "evaluation" / "images" / item["image_file"] for item in cases_path]
+    for image in vision_images:
         try:
             result = _run_vision_case(image.expanduser().resolve())
             print(f"vision {result['id']}: ok; human review pending")
@@ -224,7 +253,7 @@ def main() -> int:
         vision_results.append(result)
 
     outfit_results: list[dict] = []
-    if not args.vision_only:
+    if not vision_only:
         try:
             result = _run_outfit_case()
             if not result["returned_ids_are_authorized"]:

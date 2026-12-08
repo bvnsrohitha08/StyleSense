@@ -210,7 +210,7 @@ class ContextBudgetTests(unittest.TestCase):
         score = _score_visible_items(expected, predicted)
         self.assertEqual(score["joint_item_matches"], 2)
         self.assertEqual(score["joint_match_rate"], 1.0)
-        self.assertIn("not real-world accuracy", score["scope"])
+        self.assertIn("not general accuracy", score["scope"])
 
 
 class OutfitRecommendationSafetyTests(unittest.TestCase):

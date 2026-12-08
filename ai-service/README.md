@@ -254,9 +254,12 @@ preservation, and backend-owned wardrobe-ID checks using deterministic
 provider fakes. They do not call Groq. Live GPT-OSS and Qwen behavior requires a
 valid local `GROQ_API_KEY`; never put the key in a chat, fixture, or Git. Vision
 quality needs a consented, representative image set with human-checked garment
-labels. No such image benchmark is checked in, so no image-identification
-accuracy or body-proportion score is claimed. The safe behavior is to describe
-visible clothing only, record uncertainty, and never infer a person's body
+labels. A five-photo CC0 real-photo sanity set is checked in under
+`data/evaluation/images/real-vision/`, with source/license records and visible
+item labels in `data/evaluation/real_vision_cases.json`. It is intentionally
+small and is not representative, so no image-identification accuracy or
+body-proportion score is claimed. The safe behavior is to describe visible
+clothing only, record uncertainty, and never infer a person's body
 measurements, health, age, ethnicity, or body category from an image.
 
 The service bounds chat history to 12,000 combined characters, externally
@@ -283,6 +286,8 @@ vision path:
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image C:\path\to\consented-outfit.png
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --image data\evaluation\images\synthetic_flatlay_red_tee_navy_trousers.png --image data\evaluation\images\synthetic_flatlay_olive_hoodie_cream_skirt.png
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-set real
+.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-set synthetic
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --outfit-only
 ```
 
@@ -290,11 +295,12 @@ The local report records provider token usage when Groq returns it, provider
 and end-to-end latency, answer text, retrieved sources, and review criteria.
 Reports and the optional image are not committed. The runner leaves human
 review pending and does not turn a small prompt set into an accuracy score.
-Two small programmatically drawn flat-lay images and expected visible items are
-checked in for a basic vision sanity check. They do not replace a diverse,
-human-labeled photo benchmark. For these two synthetic images only, the runner
-reports alias-based clothing-category and color matches against the manifest;
-that small score is an integration sanity metric, not a model accuracy claim.
+Two programmatically drawn images remain available as synthetic smoke cases.
+The separate `--vision-set real` option runs all five source-documented photos
+through Qwen and reports alias-based category/color matches against their
+visible-item labels. These tiny-set matches are for manual review only; they are
+not a model accuracy claim. Image sources and limits are documented in
+`data/evaluation/real-vision/README.md`.
 
 The mock API's assistant contract is separate: it creates a conversation at
 `POST /api/conversations`, then accepts `{"content": "..."}` at
