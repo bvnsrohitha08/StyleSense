@@ -45,16 +45,16 @@ def test_sqlite_backup_and_temp_restoration(tmp_path: Path) -> None:
     assert backup_1.exists()
     assert backup_2.exists()
     assert backup_1 != backup_2
-    assert tables_1 == tables_2 == 20  # 19 app tables + alembic_version
+    assert tables_1 == tables_2 == 21  # 20 app tables + alembic_version
 
     ok, verified_tables = verify_sqlite_file_integrity(backup_1)
     assert ok is True
-    assert verified_tables == 20
+    assert verified_tables == 21
 
     restored_db = tmp_path / "restored" / "restored.db"
     restored_tables = restore_database_backup(backup_1, restored_db)
     assert restored_db.exists()
-    assert restored_tables == 20
+    assert restored_tables == 21
 
     with pytest.raises(FileExistsError):
         restore_database_backup(backup_1, restored_db)

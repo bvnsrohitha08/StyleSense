@@ -97,6 +97,16 @@ EXPECTED_TABLES: dict[str, dict[str, object]] = {
         "fks": ["users", "products"],
         "unique_cols": [],
     },
+    "saved_shopping_concepts": {
+        "pk": ["id"],
+        "fks": ["users"],
+        "unique_cols": [("user_id", "concept_key")],
+        "checks": [
+            "saved_concept_priority_valid",
+            "saved_concept_budget_min_nonnegative",
+            "saved_concept_budget_max_nonnegative",
+        ],
+    },
     "calendar_events": {
         "pk": ["id"],
         "fks": ["users", "outfits"],
@@ -156,8 +166,8 @@ def run_schema_verification() -> int:
     results.append(
         _print_result(
             "Application table count",
-            len(app_tables) == 19 and not missing_tables and not unexpected_tables,
-            f"found={len(app_tables)}/19, missing={missing_tables}, unexpected={unexpected_tables}",
+            len(app_tables) == len(expected_names) and not missing_tables and not unexpected_tables,
+            f"found={len(app_tables)}/{len(expected_names)}, missing={missing_tables}, unexpected={unexpected_tables}",
         )
     )
 

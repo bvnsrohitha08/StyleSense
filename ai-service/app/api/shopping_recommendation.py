@@ -9,6 +9,8 @@ from app.llm.model_registry import CHAT_MODEL
 from app.schemas.shopping import (
     ShoppingDiscoveryRequest,
     ShoppingDiscoveryResponse,
+    ShoppingPlanRequest,
+    ShoppingPlanResponse,
     ShoppingRecommendationRequest,
     ShoppingRecommendationResponse,
 )
@@ -16,6 +18,7 @@ from app.security.service_auth import require_ai_service_secret
 from app.services.shopping_service import (
     ShoppingRecommendationError,
     discover_shopping_concepts,
+    plan_shopping_concepts,
     recommend_shopping,
 )
 
@@ -73,4 +76,31 @@ def generate_shopping_discovery(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI shopping discovery is temporarily unavailable",
+        ) from exc
+
+
+@router.post(
+    "/plan",
+    response_model=ShoppingPlanResponse,
+    dependencies=[Depends(require_ai_service_secret)],
+)
+def generate_shopping_plan(
+    request: ShoppingPlanRequest,
+    http_request: Request,
+) -> ShoppingPlanResponse:
+    try:
+        record = http_request.app.state.record_provider_metrics
+        return plan_shopping_concepts(
+            request,
+            metrics_callback=partial(record, "shopping_plan", CHAT_MODEL),
+        )
+    except AIConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI provider is not configured",
+        ) from exc
+    except ShoppingRecommendationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI shopping planning is temporarily unavailable",
         ) from exc

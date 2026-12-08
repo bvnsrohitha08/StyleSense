@@ -13,7 +13,7 @@ from app.modules.calendar.models import CalendarEvent
 from app.modules.closet.models import ClothingItem
 from app.modules.preferences.models import Brand, Preference, UserBrand
 from app.modules.recommendations.models import Outfit, OutfitFeedback, OutfitItem
-from app.modules.shopping.models import Product, WishlistItem
+from app.modules.shopping.models import Product, SavedShoppingConcept, WishlistItem
 from app.modules.style_dna.models import Aesthetic, BodyAnalysis, StyleDNA, UserAesthetic
 
 __all__ = [
@@ -34,6 +34,7 @@ __all__ = [
     "Message",
     "Product",
     "WishlistItem",
+    "SavedShoppingConcept",
     "CalendarEvent",
     "KnowledgeDocument",
     "KnowledgeChunk",

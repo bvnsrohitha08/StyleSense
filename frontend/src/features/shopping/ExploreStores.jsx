@@ -1,4 +1,6 @@
 import {
+  Bookmark,
+  Check,
   Compass,
   ExternalLink,
   Info,
@@ -20,6 +22,7 @@ import {
   AESTHETIC_FILTER_OPTIONS,
   MERCHANT_PLATFORM_OPTIONS,
   PRODUCT_CATEGORIES,
+  buildConceptKey,
   formatCategoryLabel,
   isApprovedMerchantUrl,
 } from './shoppingApi.js';
@@ -46,6 +49,9 @@ function ExploreStores({
   onDismissError,
   onGenerate,
   onResetFilters,
+  savedConceptKeys,
+  savingConceptKey = '',
+  onSaveConcept,
 }) {
   const activePlatform = filters?.platform || 'all';
   const suggestions = Array.isArray(discoveryData?.suggestions) ? discoveryData.suggestions : [];
@@ -492,9 +498,41 @@ function ExploreStores({
 
                   {/* External Merchant Search CTAs */}
                   <div className="space-y-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)]">
-                      Store Search Links (External Results)
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)]">
+                        Store Search Links (External Results)
+                      </p>
+                      {onSaveConcept && (() => {
+                        const cKey = buildConceptKey(card.title, card.category);
+                        const saved = Boolean(savedConceptKeys?.has(cKey));
+                        return (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={saved ? 'secondary' : 'ghost'}
+                            disabled={saved || savingConceptKey === cKey}
+                            loading={savingConceptKey === cKey}
+                            leftIcon={saved ? <Check size={12} /> : <Bookmark size={12} />}
+                            onClick={() =>
+                              onSaveConcept({
+                                title: card.title,
+                                category: card.category,
+                                priority: 'medium',
+                                suggested_colors: card.recommended_colors || [],
+                                occasions: card.occasions || [],
+                                rationale: card.styling_explanation,
+                                search_keywords: card.search_keywords,
+                                suggested_budget_min: card.suggested_budget_min,
+                                suggested_budget_max: card.suggested_budget_max,
+                              })
+                            }
+                            className="px-2 text-[11px]"
+                          >
+                            {saved ? 'Saved' : 'Save Idea'}
+                          </Button>
+                        );
+                      })()}
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {linksToShow.map((link) => (
                         <a
@@ -524,7 +562,7 @@ function ExploreStores({
           <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-secondary)]">
             <Info size={14} className="mt-0.5 shrink-0 text-[#55694C]" aria-hidden="true" />
             <p>
-              Store buttons open official HTTPS search pages in a new browser tab or your installed shopping app when supported by your device OS. Concept cards are styling suggestions — live prices and stock appear directly on each store. Use Browse Catalog to save items into your Wishlist.
+              Store buttons open official HTTPS search pages in a new browser tab or your installed shopping app when supported by your device OS. Concept cards are styling suggestions — live prices and stock appear directly on each store. Use Save Idea on any card to bookmark it into your Wishlist.
             </p>
           </div>
         </section>

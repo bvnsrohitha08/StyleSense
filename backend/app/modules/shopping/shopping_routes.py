@@ -9,16 +9,24 @@ from app.dependencies import get_current_active_user, get_db
 from app.modules.auth.models import User
 from app.modules.shopping.shopping_controller import (
     add_shopping_item_controller,
+    delete_saved_concept_controller,
     delete_shopping_item_controller,
     discover_shopping_controller,
     get_shopping_item_controller,
+    list_saved_concepts_controller,
     list_shopping_items_controller,
     list_shopping_providers_controller,
+    plan_shopping_controller,
     recommend_shopping_controller,
+    save_concept_controller,
+    update_saved_concept_controller,
     update_shopping_item_controller,
     update_shopping_item_status_controller,
 )
 from app.modules.shopping.shopping_validation import (
+    SavedShoppingConceptCreateRequest,
+    SavedShoppingConceptResponse,
+    SavedShoppingConceptUpdateRequest,
     ShoppingDiscoveryRequest,
     ShoppingDiscoveryResponse,
     ShoppingItemCreateRequest,
@@ -26,6 +34,8 @@ from app.modules.shopping.shopping_validation import (
     ShoppingItemStatus,
     ShoppingItemStatusRequest,
     ShoppingItemUpdateRequest,
+    ShoppingPlanRequest,
+    ShoppingPlanResponse,
     ShoppingProvidersResponse,
     ShoppingRecommendationRequest,
     ShoppingRecommendationResponse,
@@ -83,6 +93,78 @@ def get_shopping_providers(
 ) -> ShoppingProvidersResponse:
     """Return read-only catalog provider, Explore Stores, and authorization status metadata."""
     return list_shopping_providers_controller()
+
+
+@router.post(
+    "/plan",
+    response_model=ShoppingPlanResponse,
+    status_code=status.HTTP_200_OK,
+)
+def plan_my_wardrobe_shopping(
+    payload: ShoppingPlanRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> ShoppingPlanResponse:
+    """Generate personalized gap analysis, outfit completion, budget allocation, and capsule concepts."""
+    return plan_shopping_controller(db, current_user.id, payload)
+
+
+@router.get(
+    "/concepts",
+    response_model=PaginatedResponse[SavedShoppingConceptResponse],
+    status_code=status.HTTP_200_OK,
+)
+def list_my_saved_shopping_concepts(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[SavedShoppingConceptResponse]:
+    """List saved shopping concept bookmarks owned by the authenticated user."""
+    return list_saved_concepts_controller(db, current_user.id, limit=limit, offset=offset)
+
+
+@router.post(
+    "/concepts",
+    response_model=SavedShoppingConceptResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def save_my_shopping_concept(
+    payload: SavedShoppingConceptCreateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> SavedShoppingConceptResponse:
+    """Idempotently bookmark a personalized shopping concept for the authenticated user."""
+    return save_concept_controller(db, current_user.id, payload)
+
+
+@router.patch(
+    "/concepts/{concept_id}",
+    response_model=SavedShoppingConceptResponse,
+    status_code=status.HTTP_200_OK,
+)
+def update_my_saved_shopping_concept(
+    payload: SavedShoppingConceptUpdateRequest,
+    concept_id: int = Path(..., ge=1),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> SavedShoppingConceptResponse:
+    """Update optional notes on a saved shopping concept owned by the authenticated user."""
+    return update_saved_concept_controller(db, current_user.id, concept_id, payload)
+
+
+@router.delete(
+    "/concepts/{concept_id}",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def delete_my_saved_shopping_concept(
+    concept_id: int = Path(..., ge=1),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Remove an owned saved shopping concept bookmark."""
+    return delete_saved_concept_controller(db, current_user.id, concept_id)
 
 
 @router.get(
