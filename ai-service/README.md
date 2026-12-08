@@ -234,6 +234,20 @@ Example request:
 
 ### Local quality checks and limits
 
+`data/evaluation/golden_assistant_examples.json` contains source-checked
+reference answers and review criteria for text cases, plus expected labels for
+the two synthetic vision illustrations. Validate source references, request
+schemas, and image paths with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_golden_examples
+```
+
+The examples are explicitly pending human owner approval. Compare meaning and
+required behavior rather than exact answer wording. Do not use the set as
+production fine-tuning data until a human reviewer approves the references and
+the image examples remain limited to synthetic smoke tests.
+
 Run offline tests with `python -m unittest discover -s tests -v`. They validate
 schemas, prompt assembly, context limits, image input validation, citation
 preservation, and backend-owned wardrobe-ID checks using deterministic
