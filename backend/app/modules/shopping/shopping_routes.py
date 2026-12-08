@@ -10,6 +10,7 @@ from app.modules.auth.models import User
 from app.modules.shopping.shopping_controller import (
     add_shopping_item_controller,
     delete_shopping_item_controller,
+    discover_shopping_controller,
     get_shopping_item_controller,
     list_shopping_items_controller,
     recommend_shopping_controller,
@@ -17,6 +18,8 @@ from app.modules.shopping.shopping_controller import (
     update_shopping_item_status_controller,
 )
 from app.modules.shopping.shopping_validation import (
+    ShoppingDiscoveryRequest,
+    ShoppingDiscoveryResponse,
     ShoppingItemCreateRequest,
     ShoppingItemResponse,
     ShoppingItemStatus,
@@ -124,6 +127,20 @@ def recommend_my_shopping_products(
 ) -> ShoppingRecommendationResponse:
     """Generate personalized AI or rule-based shopping picks over verified catalog items."""
     return recommend_shopping_controller(db, current_user.id, payload)
+
+
+@router.post(
+    "/discover",
+    response_model=ShoppingDiscoveryResponse,
+    status_code=status.HTTP_200_OK,
+)
+def discover_my_multi_store_shopping(
+    payload: ShoppingDiscoveryRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> ShoppingDiscoveryResponse:
+    """Generate personalized clothing discovery ideas with deterministic external store search links."""
+    return discover_shopping_controller(db, current_user.id, payload)
 
 
 @router.delete(

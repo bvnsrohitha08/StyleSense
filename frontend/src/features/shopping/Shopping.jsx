@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Compass,
   Eye,
   Heart,
   RefreshCw,
@@ -24,12 +25,14 @@ import {
 } from '../preferences/preferencesApi.js';
 import { formatBudgetRangeLabel } from '../preferences/preferencesConfig.js';
 import { getStyleDnaRequest } from '../styleDNA/styleDNAApi.js';
+import ExploreStores from './ExploreStores.jsx';
 import ProductCard, { ProductDetailModal } from './ProductCard.jsx';
 import ShoppingFilters from './ShoppingFilters.jsx';
 import Wishlist from './Wishlist.jsx';
 import {
   addToWishlist,
   buildClosetCategoryCounts,
+  discoverMultiStoreShopping,
   evaluateProductPersonalization,
   listCatalogBrands,
   listCatalogProducts,
@@ -43,7 +46,7 @@ import {
 const IS_PROD_BUILD = Boolean(import.meta.env.PROD);
 
 function ShoppingContent() {
-  const [activeTab, setActiveTab] = useState('catalog');
+  const [activeTab, setActiveTab] = useState('for_you');
   const [loading, setLoading] = useState(true);
   const [contextLoading, setContextLoading] = useState(true);
   const [error, setError] = useState('');
@@ -70,6 +73,20 @@ function ShoppingContent() {
   const [recError, setRecError] = useState('');
   const [recData, setRecData] = useState(null);
 
+  const [discoveryFilters, setDiscoveryFilters] = useState({
+    searchDescription: '',
+    category: '',
+    occasion: '',
+    color: '',
+    aesthetic: '',
+    minBudgetMajor: '',
+    maxBudgetMajor: '',
+    platform: 'all',
+  });
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState('');
+  const [discoveryData, setDiscoveryData] = useState(null);
+
   const [wishlistStatusFilter, setWishlistStatusFilter] = useState('');
   const [wishlistCategoryFilter, setWishlistCategoryFilter] = useState('');
   const [noteDrafts, setNoteDrafts] = useState({});
@@ -79,7 +96,72 @@ function ShoppingContent() {
   const fetchSeqRef = useRef(0);
   const recInFlightRef = useRef(false);
   const recInitRef = useRef(false);
+  const discoveryInFlightRef = useRef(false);
+  const discoveryInitRef = useRef(false);
   const isMountedRef = useRef(true);
+
+  const triggerDiscovery = useCallback(
+    async ({ force = false, filters: customFilters } = {}) => {
+      if (discoveryInFlightRef.current) return;
+      if (!force && discoveryInitRef.current) return;
+      discoveryInitRef.current = true;
+      discoveryInFlightRef.current = true;
+      setDiscoveryLoading(true);
+      setDiscoveryError('');
+
+      const activeFilters = customFilters || discoveryFilters;
+      try {
+        const res = await discoverMultiStoreShopping({
+          category: activeFilters.category,
+          occasion: activeFilters.occasion,
+          color: activeFilters.color,
+          aesthetic: activeFilters.aesthetic,
+          budget_min: toMinorUnits(activeFilters.minBudgetMajor),
+          budget_max: toMinorUnits(activeFilters.maxBudgetMajor),
+          platform: activeFilters.platform,
+          search_description: activeFilters.searchDescription,
+          max_suggestions: 5,
+        });
+        if (isMountedRef.current) {
+          setDiscoveryData(res);
+        }
+      } catch (err) {
+        if (isMountedRef.current) {
+          setDiscoveryError(
+            err.message || 'Could not generate multi-store discovery suggestions.'
+          );
+        }
+      } finally {
+        discoveryInFlightRef.current = false;
+        if (isMountedRef.current) {
+          setDiscoveryLoading(false);
+        }
+      }
+    },
+    [discoveryFilters]
+  );
+
+  const handleResetDiscoveryFilters = () => {
+    const emptyFilters = {
+      searchDescription: '',
+      category: '',
+      occasion: '',
+      color: '',
+      aesthetic: '',
+      minBudgetMajor: '',
+      maxBudgetMajor: '',
+      platform: 'all',
+    };
+    setDiscoveryFilters(emptyFilters);
+    triggerDiscovery({ force: true, filters: emptyFilters });
+  };
+
+  const handleSelectTab = (nextTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'explore' && !discoveryInitRef.current) {
+      triggerDiscovery({ force: false });
+    }
+  };
 
   const fetchPersonalizedPicks = useCallback(async ({ force = false } = {}) => {
     if (recInFlightRef.current) return;
@@ -471,21 +553,47 @@ function ShoppingContent() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0" role="tablist" aria-label="Shopping views">
+        <div className="flex flex-wrap gap-1.5 sm:gap-2 shrink-0" role="tablist" aria-label="Shopping views">
           <Button
             type="button"
-            variant={activeTab === 'catalog' ? 'primary' : 'outline'}
+            role="tab"
+            aria-selected={activeTab === 'for_you'}
+            variant={activeTab === 'for_you' ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setActiveTab('catalog')}
-            leftIcon={<ShoppingBag size={14} />}
+            onClick={() => handleSelectTab('for_you')}
+            leftIcon={<Sparkles size={14} />}
           >
-            Catalog ({products.length})
+            For You
           </Button>
           <Button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'catalog'}
+            variant={activeTab === 'catalog' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => handleSelectTab('catalog')}
+            leftIcon={<ShoppingBag size={14} />}
+          >
+            Browse Catalog ({products.length})
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'explore'}
+            variant={activeTab === 'explore' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => handleSelectTab('explore')}
+            leftIcon={<Compass size={14} />}
+          >
+            Explore Stores
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'wishlist'}
             variant={activeTab === 'wishlist' ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setActiveTab('wishlist')}
+            onClick={() => handleSelectTab('wishlist')}
             leftIcon={<Heart size={14} />}
           >
             Wishlist ({wishlist.length})
@@ -596,33 +704,41 @@ function ShoppingContent() {
         />
       )}
 
-      {activeTab === 'catalog' && (
-        <>
-          {/* Personalized AI + Wardrobe Picks */}
-          <section aria-label="Recommended for Your Wardrobe" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)]">
-                    Recommended for Your Wardrobe
-                  </h2>
-                  {recData && (
-                    <Badge
-                      variant={recData.generation_mode === 'ai' ? 'primary' : 'neutral'}
-                      size="sm"
-                      icon={<Sparkles size={10} />}
-                    >
-                      {recData.generation_mode === 'ai' ? 'AI Curated' : 'Rule-Based Match'}
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-                  {recData?.generation_mode === 'rule_based_fallback'
-                    ? 'Matched using your saved Style DNA, budget, and closet gaps while AI stylist is temporarily busy.'
-                    : 'Ranked against your closet inventory, aesthetics, palette, and budget.'}
-                </p>
+      {activeTab === 'for_you' && (
+        <section aria-label="Recommended for Your Wardrobe" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)]">
+                  Recommended for Your Wardrobe
+                </h2>
+                {recData && (
+                  <Badge
+                    variant={recData.generation_mode === 'ai' ? 'primary' : 'neutral'}
+                    size="sm"
+                    icon={<Sparkles size={10} />}
+                  >
+                    {recData.generation_mode === 'ai' ? 'AI Curated' : 'Rule-Based Match'}
+                  </Badge>
+                )}
               </div>
+              <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                {recData?.generation_mode === 'rule_based_fallback'
+                  ? 'Matched using your saved Style DNA, budget, and closet gaps while AI stylist is temporarily busy.'
+                  : 'Ranked against your closet inventory, aesthetics, palette, and budget.'}
+              </p>
+            </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                leftIcon={<Compass size={13} />}
+                onClick={() => handleSelectTab('explore')}
+              >
+                Explore Stores
+              </Button>
               <Button
                 type="button"
                 size="sm"
@@ -635,44 +751,59 @@ function ShoppingContent() {
                 Refresh Picks
               </Button>
             </div>
+          </div>
 
-            {recLoading ? (
-              <div
-                className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
-                aria-busy="true"
-                aria-label="Loading personalized shopping picks"
-              >
-                {[1, 2, 3].map((slot) => (
-                  <Skeleton key={slot} variant="card" />
-                ))}
-              </div>
-            ) : recError ? (
-              <ErrorMessage
-                variant="info"
-                title="Personalized picks unavailable"
-                message={recError}
-                onDismiss={() => setRecError('')}
-              />
-            ) : Array.isArray(recData?.recommendations) && recData.recommendations.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
-                {recData.recommendations.slice(0, 6).map((entry) => (
-                  <ProductCard
-                    key={`rec-${entry.product.id}`}
-                    product={entry.product}
-                    brandName={
-                      entry.product.brand_name ||
-                      (entry.product.brand_id ? brandMap[entry.product.brand_id] : '')
-                    }
-                    recommendationMeta={entry}
-                    inWishlist={wishlistProductIds.has(entry.product.id)}
-                    isAdding={Boolean(busyProductIds[entry.product.id])}
-                    onAddToWishlist={handleAddToWishlist}
-                    onOpenDetail={setDetailProduct}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </section>
+          {recLoading ? (
+            <div
+              className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
+              aria-busy="true"
+              aria-label="Loading personalized shopping picks"
+            >
+              {[1, 2, 3].map((slot) => (
+                <Skeleton key={slot} variant="card" />
+              ))}
+            </div>
+          ) : recError ? (
+            <ErrorMessage
+              variant="info"
+              title="Personalized picks unavailable"
+              message={recError}
+              onDismiss={() => setRecError('')}
+            />
+          ) : Array.isArray(recData?.recommendations) && recData.recommendations.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+              {recData.recommendations.slice(0, 6).map((entry) => (
+                <ProductCard
+                  key={`rec-${entry.product.id}`}
+                  product={entry.product}
+                  brandName={
+                    entry.product.brand_name ||
+                    (entry.product.brand_id ? brandMap[entry.product.brand_id] : '')
+                  }
+                  recommendationMeta={entry}
+                  inWishlist={wishlistProductIds.has(entry.product.id)}
+                  isAdding={Boolean(busyProductIds[entry.product.id])}
+                  onAddToWishlist={handleAddToWishlist}
+                  onOpenDetail={setDetailProduct}
+                />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Sparkles size={24} />}
+              title="No personalized picks loaded yet"
+              description="Refresh your curated recommendations or browse the full Indian brand catalog."
+              primaryAction={{
+                label: 'Browse Catalog',
+                onClick: () => handleSelectTab('catalog'),
+              }}
+            />
+          )}
+        </section>
+      )}
+
+      {activeTab === 'catalog' && (
+        <>
 
           <ShoppingFilters
             search={searchFilter}
@@ -768,6 +899,19 @@ function ShoppingContent() {
             </section>
           )}
         </>
+      )}
+
+      {activeTab === 'explore' && (
+        <ExploreStores
+          filters={discoveryFilters}
+          onFiltersChange={setDiscoveryFilters}
+          discoveryData={discoveryData}
+          loading={discoveryLoading}
+          error={discoveryError}
+          onDismissError={() => setDiscoveryError('')}
+          onGenerate={triggerDiscovery}
+          onResetFilters={handleResetDiscoveryFilters}
+        />
       )}
 
       {activeTab === 'wishlist' && (
