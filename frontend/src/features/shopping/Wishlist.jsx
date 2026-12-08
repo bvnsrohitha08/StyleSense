@@ -141,7 +141,7 @@ function Wishlist({
             const isDemo = Boolean(
               item.is_demonstration || item.source === 'demo_catalog'
             );
-            const brandName = item.brand_id ? brandMap[item.brand_id] : '';
+            const brandName = item.brand_name || (item.brand_id ? brandMap[item.brand_id] : '');
             const safeLink = isSafeExternalUrl(item.product_url)
               ? item.product_url
               : '';
@@ -167,7 +167,7 @@ function Wishlist({
                           </Badge>
                         )}
                       </div>
-                      <h3 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)] truncate">
+                      <h3 className="font-heading text-[length:var(--text-h4)] leading-snug text-[var(--color-text-primary)] line-clamp-2">
                         {item.name}
                       </h3>
                       <p className="text-[length:var(--text-small)] font-semibold text-[var(--color-primary)]">
@@ -248,11 +248,11 @@ function Wishlist({
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
+                      variant="outline"
                       disabled={isBusy}
                       onClick={() => setConfirmRemoveId(item.product_id)}
                       leftIcon={<Trash2 size={14} />}
-                      className="text-[var(--color-error)]"
+                      className="border-[#D8A8A8] !text-[#A33B3B] hover:!bg-[#FBF0F0]"
                     >
                       Remove
                     </Button>

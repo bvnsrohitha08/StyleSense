@@ -18,14 +18,14 @@ from sqlalchemy.orm import Session, sessionmaker
 import app.db.model_registry  # noqa: F401
 from app.database import SessionLocal
 from app.services.database_service import transaction_scope
-from scripts.seed_database import seed_reference_catalog
+from scripts.seed_database import seed_curated_catalog, seed_reference_catalog
 
 
 def run_reference_seed(
     *,
     session_factory: sessionmaker[Session] | None = None,
 ) -> tuple[int, dict[str, dict[str, int]]]:
-    """Seed canonical aesthetics and brands inside a single safe transaction."""
+    """Seed canonical aesthetics, brands, and curated non-demo products inside a safe transaction."""
     counts: dict[str, dict[str, int]] = defaultdict(
         lambda: {"created": 0, "skipped": 0, "updated": 0}
     )
@@ -34,6 +34,7 @@ def run_reference_seed(
     try:
         with transaction_scope(db):
             seed_reference_catalog(db, counts)
+            seed_curated_catalog(db, counts)
     except Exception as exc:
         print(f"[ERROR] Reference-data seeding failed and rolled back: {exc}", file=sys.stderr)
         return 1, {}

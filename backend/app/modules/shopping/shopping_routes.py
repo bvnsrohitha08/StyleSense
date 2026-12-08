@@ -12,6 +12,7 @@ from app.modules.shopping.shopping_controller import (
     delete_shopping_item_controller,
     get_shopping_item_controller,
     list_shopping_items_controller,
+    recommend_shopping_controller,
     update_shopping_item_controller,
     update_shopping_item_status_controller,
 )
@@ -21,6 +22,8 @@ from app.modules.shopping.shopping_validation import (
     ShoppingItemStatus,
     ShoppingItemStatusRequest,
     ShoppingItemUpdateRequest,
+    ShoppingRecommendationRequest,
+    ShoppingRecommendationResponse,
 )
 from app.schemas.common import MessageResponse, PaginatedResponse
 
@@ -107,6 +110,20 @@ def update_my_shopping_item_status(
 ) -> ShoppingItemResponse:
     """Mark an owned shopping list item as purchased or pending."""
     return update_shopping_item_status_controller(db, current_user.id, product_id, payload)
+
+
+@router.post(
+    "/recommendations",
+    response_model=ShoppingRecommendationResponse,
+    status_code=status.HTTP_200_OK,
+)
+def recommend_my_shopping_products(
+    payload: ShoppingRecommendationRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> ShoppingRecommendationResponse:
+    """Generate personalized AI or rule-based shopping picks over verified catalog items."""
+    return recommend_shopping_controller(db, current_user.id, payload)
 
 
 @router.delete(

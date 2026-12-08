@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
     func,
@@ -61,6 +62,13 @@ class Product(Base):
     last_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+    color: Mapped[str | None] = mapped_column(String(60), index=True, nullable=True)
+    aesthetic_tags: Mapped[list[str]] = mapped_column(
+        JSON,
+        default=list,
+        server_default=text("'[]'"),
+        nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean,

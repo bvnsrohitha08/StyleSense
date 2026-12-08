@@ -99,6 +99,25 @@ class AIOutfitRecommendationsResult:
     sources: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class ShoppingSuggestionResult:
+    """Validated single shopping product recommendation from POST /shopping/recommend."""
+
+    product_id: int
+    rationale: str
+    match_reasons: list[str]
+    compatibility_score: float
+
+
+@dataclass(frozen=True, slots=True)
+class AIShoppingRecommendationsResult:
+    """Validated shopping recommendation envelope from POST /shopping/recommend."""
+
+    recommendations: list[ShoppingSuggestionResult]
+    model: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+
 class AIServiceClientProtocol(Protocol):
     """Contract for communicating with the standalone StyleSense AI service."""
 
@@ -134,6 +153,24 @@ class AIServiceClientProtocol(Protocol):
         verified_context: dict[str, Any],
         max_outfits: int = 3,
     ) -> AIOutfitRecommendationsResult: ...
+
+    def recommend_shopping(
+        self,
+        *,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        candidate_products: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_min: int | None,
+        budget_max: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_recommendations: int = 6,
+    ) -> AIShoppingRecommendationsResult: ...
 
 
 def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
@@ -230,6 +267,53 @@ def _parse_sources(raw_sources: object) -> list[KnowledgeSourceItem]:
     return parsed
 
 
+def _parse_shopping_suggestions(
+    raw_items: Any,
+    *,
+    max_recommendations: int,
+) -> list[ShoppingSuggestionResult]:
+    if not isinstance(raw_items, list):
+        raise AIProviderInvocationError("AI shopping service returned invalid recommendations payload.")
+    if len(raw_items) > max_recommendations:
+        raise AIProviderInvocationError(
+            "AI shopping service returned more recommendations than requested."
+        )
+
+    parsed: list[ShoppingSuggestionResult] = []
+    seen_ids: set[int] = set()
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI shopping suggestion must be a JSON object.")
+        product_id = entry.get("product_id")
+        rationale = entry.get("rationale")
+        score = entry.get("compatibility_score")
+        raw_reasons = entry.get("match_reasons", [])
+
+        if isinstance(product_id, bool) or not isinstance(product_id, int) or product_id < 1:
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid product_id.")
+        if product_id in seen_ids:
+            raise AIProviderInvocationError("AI shopping suggestion repeated a product_id.")
+        seen_ids.add(product_id)
+
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise AIProviderInvocationError("AI shopping suggestion is missing a rationale.")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not (0.0 <= float(score) <= 1.0):
+            raise AIProviderInvocationError("AI shopping suggestion returned an out-of-range score.")
+        if not isinstance(raw_reasons, list) or len(raw_reasons) > 6 or any(not isinstance(r, str) for r in raw_reasons):
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid match_reasons.")
+
+        reasons = [r.strip()[:120] for r in raw_reasons if r.strip()]
+        parsed.append(
+            ShoppingSuggestionResult(
+                product_id=product_id,
+                rationale=rationale.strip()[:700],
+                match_reasons=reasons,
+                compatibility_score=float(score),
+            )
+        )
+    return parsed
+
+
 def _parse_vision_items(raw_items: object) -> list[VisionClothingItemResult]:
     if raw_items is None:
         return []
@@ -254,6 +338,53 @@ def _parse_vision_items(raw_items: object) -> list[VisionClothingItemResult]:
                 visible_color=visible_color.strip()[:100],
                 pattern=pattern.strip()[:100],
                 visible_details=visible_details.strip()[:300],
+            )
+        )
+    return parsed
+
+
+def _parse_shopping_suggestions(
+    raw_items: Any,
+    *,
+    max_recommendations: int,
+) -> list[ShoppingSuggestionResult]:
+    if not isinstance(raw_items, list):
+        raise AIProviderInvocationError("AI shopping service returned invalid recommendations payload.")
+    if len(raw_items) > max_recommendations:
+        raise AIProviderInvocationError(
+            "AI shopping service returned more recommendations than requested."
+        )
+
+    parsed: list[ShoppingSuggestionResult] = []
+    seen_ids: set[int] = set()
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI shopping suggestion must be a JSON object.")
+        product_id = entry.get("product_id")
+        rationale = entry.get("rationale")
+        score = entry.get("compatibility_score")
+        raw_reasons = entry.get("match_reasons", [])
+
+        if isinstance(product_id, bool) or not isinstance(product_id, int) or product_id < 1:
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid product_id.")
+        if product_id in seen_ids:
+            raise AIProviderInvocationError("AI shopping suggestion repeated a product_id.")
+        seen_ids.add(product_id)
+
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise AIProviderInvocationError("AI shopping suggestion is missing a rationale.")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not (0.0 <= float(score) <= 1.0):
+            raise AIProviderInvocationError("AI shopping suggestion returned an out-of-range score.")
+        if not isinstance(raw_reasons, list) or len(raw_reasons) > 6 or any(not isinstance(r, str) for r in raw_reasons):
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid match_reasons.")
+
+        reasons = [r.strip()[:120] for r in raw_reasons if r.strip()]
+        parsed.append(
+            ShoppingSuggestionResult(
+                product_id=product_id,
+                rationale=rationale.strip()[:700],
+                match_reasons=reasons,
+                compatibility_score=float(score),
             )
         )
     return parsed
@@ -314,6 +445,53 @@ def _parse_outfit_suggestions(
                 rationale=rationale.strip()[:700],
                 compatibility_score=float(score),
                 caveats=caveats,
+            )
+        )
+    return parsed
+
+
+def _parse_shopping_suggestions(
+    raw_items: Any,
+    *,
+    max_recommendations: int,
+) -> list[ShoppingSuggestionResult]:
+    if not isinstance(raw_items, list):
+        raise AIProviderInvocationError("AI shopping service returned invalid recommendations payload.")
+    if len(raw_items) > max_recommendations:
+        raise AIProviderInvocationError(
+            "AI shopping service returned more recommendations than requested."
+        )
+
+    parsed: list[ShoppingSuggestionResult] = []
+    seen_ids: set[int] = set()
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise AIProviderInvocationError("AI shopping suggestion must be a JSON object.")
+        product_id = entry.get("product_id")
+        rationale = entry.get("rationale")
+        score = entry.get("compatibility_score")
+        raw_reasons = entry.get("match_reasons", [])
+
+        if isinstance(product_id, bool) or not isinstance(product_id, int) or product_id < 1:
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid product_id.")
+        if product_id in seen_ids:
+            raise AIProviderInvocationError("AI shopping suggestion repeated a product_id.")
+        seen_ids.add(product_id)
+
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise AIProviderInvocationError("AI shopping suggestion is missing a rationale.")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not (0.0 <= float(score) <= 1.0):
+            raise AIProviderInvocationError("AI shopping suggestion returned an out-of-range score.")
+        if not isinstance(raw_reasons, list) or len(raw_reasons) > 6 or any(not isinstance(r, str) for r in raw_reasons):
+            raise AIProviderInvocationError("AI shopping suggestion returned invalid match_reasons.")
+
+        reasons = [r.strip()[:120] for r in raw_reasons if r.strip()]
+        parsed.append(
+            ShoppingSuggestionResult(
+                product_id=product_id,
+                rationale=rationale.strip()[:700],
+                match_reasons=reasons,
+                compatibility_score=float(score),
             )
         )
     return parsed
@@ -500,6 +678,72 @@ class StandaloneAIServiceClient:
             raise AIProviderInvocationError("AI recommendation service returned malformed sources.")
         return AIOutfitRecommendationsResult(
             outfits=outfits,
+            model=model.strip(),
+            sources=list(raw_sources),
+        )
+
+    def recommend_shopping(
+        self,
+        *,
+        occasion: str | None,
+        wardrobe_items: list[dict[str, Any]],
+        candidate_products: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_min: int | None,
+        budget_max: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_recommendations: int = 6,
+    ) -> AIShoppingRecommendationsResult:
+        """Invoke POST /shopping/recommend on the standalone AI service."""
+        bounded_count = min(max(int(max_recommendations), 1), 6)
+        bounded_wardrobe = list(wardrobe_items[:100])
+        bounded_candidates = list(candidate_products[:50])
+        clean_verified = dict(verified_context)
+        if len(str(clean_verified)) > MAX_AI_VERIFIED_CONTEXT_CHARS:
+            clean_verified = {}
+
+        payload: dict[str, Any] = {
+            "occasion": occasion.strip()[:100] if occasion and occasion.strip() else None,
+            "wardrobe_items": bounded_wardrobe,
+            "candidate_products": bounded_candidates,
+            "style_preferences": [s.strip()[:100] for s in style_preferences if s and s.strip()][:20],
+            "preferred_brands": [b.strip()[:100] for b in preferred_brands if b and b.strip()][:20],
+            "preferred_colors": [c.strip()[:60] for c in preferred_colors if c and c.strip()][:20],
+            "preferred_fabrics": [f.strip()[:60] for f in preferred_fabrics if f and f.strip()][:20],
+            "comfort_constraints": [c.strip()[:160] for c in comfort_constraints if c and c.strip()][:20],
+            "budget_min": budget_min,
+            "budget_max": budget_max,
+            "budget_currency": (budget_currency or "INR").strip().upper()[:3] or "INR",
+            "verified_context": clean_verified,
+            "max_recommendations": bounded_count,
+        }
+
+        while (
+            len(payload["wardrobe_items"]) > 0
+            and len(str(payload)) > 34000
+        ):
+            payload["wardrobe_items"].pop()
+
+        body = self._post_json("/shopping/recommend", payload)
+        model = body.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI shopping service returned a missing model.")
+        recommendations = _parse_shopping_suggestions(
+            body.get("recommendations"),
+            max_recommendations=bounded_count,
+        )
+        raw_sources = body.get("sources")
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list) or any(not isinstance(s, dict) for s in raw_sources):
+            raise AIProviderInvocationError("AI shopping service returned malformed sources.")
+        return AIShoppingRecommendationsResult(
+            recommendations=recommendations,
             model=model.strip(),
             sources=list(raw_sources),
         )

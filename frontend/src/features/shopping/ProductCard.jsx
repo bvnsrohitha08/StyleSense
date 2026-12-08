@@ -14,6 +14,7 @@ import Modal from '../../components/common/Modal.jsx';
 import {
   formatCategoryLabel,
   formatProductPrice,
+  formatVerifiedDate,
   isSafeExternalUrl,
 } from './shoppingApi.js';
 
@@ -63,6 +64,7 @@ function ProductCard({
   product,
   brandName = '',
   alignment = null,
+  recommendationMeta = null,
   inWishlist = false,
   isAdding = false,
   onAddToWishlist,
@@ -71,6 +73,8 @@ function ProductCard({
   const isDemo = Boolean(product?.is_demonstration || product?.source === 'demo_catalog');
   const isVerified = Boolean(product?.is_verified && !isDemo);
   const safeLink = isSafeExternalUrl(product?.product_url) ? product.product_url : '';
+  const resolvedBrand = product?.brand_name || brandName || 'Catalog Brand';
+  const verifiedDateLabel = formatVerifiedDate(product?.last_verified_at);
 
   return (
     <Card
@@ -81,22 +85,28 @@ function ProductCard({
       className="flex min-w-0 flex-col justify-between overflow-hidden transition-[border-color,box-shadow] duration-[var(--duration-fast)] hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-sm)]"
     >
       <div>
-        <div className="relative border-b border-[var(--color-border)] bg-[#EDEBE1]/70 p-2.5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="relative border-b border-[var(--color-border)] bg-[#EDEBE1]/70 p-2 sm:p-2.5">
+          <div className="mb-2 flex items-center justify-between gap-1">
             <Badge
-              variant={isVerified ? 'success' : isDemo ? 'warning' : 'neutral'}
+              variant={isVerified ? 'neutral' : isDemo ? 'warning' : 'neutral'}
               size="sm"
+              className="whitespace-nowrap text-[10px]"
             >
               {isVerified
-                ? 'Verified Listing'
+                ? 'Merchant Feed'
                 : isDemo
-                  ? 'Demo Catalog'
-                  : 'Catalog Item'}
+                  ? 'Demo'
+                  : 'Catalog'}
             </Badge>
 
-            {alignment?.isAligned && (
-              <Badge variant="primary" size="sm" icon={<Sparkles size={10} />}>
-                Match
+            {(recommendationMeta || alignment?.isAligned) && (
+              <Badge
+                variant="primary"
+                size="sm"
+                icon={<Sparkles size={10} />}
+                className="whitespace-nowrap text-[10px]"
+              >
+                {recommendationMeta ? 'Picked' : 'Match'}
               </Badge>
             )}
           </div>
@@ -115,47 +125,70 @@ function ProductCard({
           </button>
         </div>
 
-        <div className="space-y-2 p-3.5">
+        <div className="space-y-1.5 sm:space-y-2 p-2.5 sm:p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-medium text-[var(--color-text-secondary)]">
-            <span className="truncate max-w-[140px]">
-              {brandName || 'Catalog Brand'}
+            <span className="truncate max-w-[115px] sm:max-w-[140px]">
+              {resolvedBrand}
             </span>
-            <span className="rounded-full bg-[var(--color-surface)] px-2 py-0.5 border border-[var(--color-border)]">
+            <span className="rounded-full bg-[var(--color-surface)] px-1.5 sm:px-2 py-0.5 border border-[var(--color-border)] text-[10px]">
               {formatCategoryLabel(product.category)}
             </span>
           </div>
 
-          <h3 className="font-heading text-[length:var(--text-h4)] leading-snug text-[var(--color-text-primary)] line-clamp-2 min-h-[2.6rem]">
+          <h3 className="font-heading text-[14.5px] sm:text-[length:var(--text-h4)] leading-snug text-[var(--color-text-primary)] line-clamp-2 min-h-[2.45rem] sm:min-h-[2.6rem]">
             {product.name}
           </h3>
 
-          <p className="text-[1rem] font-semibold text-[var(--color-primary)]">
-            {formatProductPrice(product.price, product.currency)}
-          </p>
+          <div className="flex flex-wrap items-baseline justify-between gap-1">
+            <p className="text-[0.95rem] sm:text-[1rem] font-semibold text-[var(--color-primary)]">
+              {formatProductPrice(product.price, product.currency)}
+            </p>
+            {product?.color && (
+              <span className="text-[11px] font-medium text-[var(--color-text-secondary)] truncate max-w-[90px]">
+                {product.color}
+              </span>
+            )}
+          </div>
 
-          {alignment?.reasons?.length > 0 && (
+          {recommendationMeta?.rationale && (
+            <p className="text-[11.5px] leading-snug text-[var(--color-text-secondary)] line-clamp-2">
+              {recommendationMeta.rationale}
+            </p>
+          )}
+
+          {(recommendationMeta?.match_reasons?.length > 0 || alignment?.reasons?.length > 0) && (
             <div className="flex flex-wrap gap-1 pt-0.5">
-              {alignment.reasons.slice(0, 2).map((reason) => (
-                <span
-                  key={reason}
-                  className="inline-flex items-center rounded-full border border-[#C9CFC0] bg-[#DCE4D3]/60 px-2 py-0.5 text-[10px] font-semibold text-[#30392B]"
-                >
-                  {reason}
-                </span>
-              ))}
+              {(recommendationMeta?.match_reasons || alignment?.reasons || [])
+                .slice(0, 2)
+                .map((reason) => (
+                  <span
+                    key={reason}
+                    className="inline-flex max-w-full items-center truncate rounded-[var(--radius-sm)] border border-[#C9CFC0] bg-[#DCE4D3]/60 px-1.5 sm:px-2 py-0.5 text-[10px] font-semibold leading-tight text-[#30392B]"
+                    title={reason}
+                  >
+                    {reason}
+                  </span>
+                ))}
             </div>
+          )}
+
+          {verifiedDateLabel && isVerified && (
+            <p className="text-[10px] text-[var(--color-text-muted)]">
+              Feed synced {verifiedDateLabel}
+            </p>
           )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
-        <div className="flex items-center gap-1">
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between border-t border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 sm:px-3 py-2.5">
+        <div className="flex items-center justify-between sm:justify-start gap-1">
           <Button
             type="button"
             size="sm"
             variant="ghost"
             leftIcon={<Eye size={13} />}
             onClick={() => onOpenDetail?.(product)}
+            className="px-2"
           >
             Details
           </Button>
@@ -165,7 +198,7 @@ function ProductCard({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open external listing for ${product.name}`}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[12px] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[12px] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
             >
               <ExternalLink size={13} aria-hidden="true" />
             </a>
@@ -180,6 +213,11 @@ function ProductCard({
           disabled={inWishlist || isAdding}
           onClick={() => onAddToWishlist?.(product.id)}
           leftIcon={inWishlist ? <Check size={13} /> : <Heart size={13} />}
+          className={
+            inWishlist
+              ? 'w-full sm:w-auto disabled:!opacity-100 !border-[#6F8263] !bg-[#DCE4D3] !text-[#283322] font-semibold'
+              : 'w-full sm:w-auto'
+          }
         >
           {inWishlist ? 'Saved' : 'Wishlist'}
         </Button>
@@ -210,13 +248,15 @@ export function ProductDetailModal({
   const isDemo = Boolean(product.is_demonstration || product.source === 'demo_catalog');
   const isVerified = Boolean(product.is_verified && !isDemo);
   const safeLink = isSafeExternalUrl(product.product_url) ? product.product_url : '';
+  const resolvedBrand = product.brand_name || brandName || 'Catalog Brand';
+  const verifiedDateLabel = formatVerifiedDate(product.last_verified_at);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={product.name}
-      description={`${brandName || 'Catalog Brand'} · ${formatCategoryLabel(product.category)}`}
+      description={`${resolvedBrand} · ${formatCategoryLabel(product.category)}${product.color ? ` · ${product.color}` : ''}`}
       size="md"
     >
       <div className="space-y-4">
@@ -237,14 +277,35 @@ export function ProductDetailModal({
             </p>
           </div>
 
-          <Badge variant={isVerified ? 'success' : isDemo ? 'warning' : 'neutral'}>
+          <Badge variant={isVerified ? 'neutral' : isDemo ? 'warning' : 'neutral'}>
             {isVerified
-              ? 'Verified Merchant Listing'
+              ? verifiedDateLabel
+                ? `Feed Synced (${verifiedDateLabel})`
+                : 'Official Merchant Feed'
               : isDemo
                 ? 'Demonstration Entry (Not Live Store)'
                 : 'Unverified Entry'}
           </Badge>
         </div>
+
+        {isVerified && (
+          <p className="text-[11.5px] text-[var(--color-text-secondary)]">
+            Catalog pricing and details come from an official merchant feed snapshot and may change or vary by size on the merchant site.
+          </p>
+        )}
+
+        {Array.isArray(product.aesthetic_tags) && product.aesthetic_tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {product.aesthetic_tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
 
         {product.description && (
           <p className="text-[length:var(--text-small)] leading-relaxed text-[var(--color-text-primary)]">
