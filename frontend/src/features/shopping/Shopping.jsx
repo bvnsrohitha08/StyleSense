@@ -1,23 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  CheckCircle2,
-  ExternalLink,
+  Eye,
   Heart,
-  Search,
+  RefreshCw,
+  Shirt,
   ShoppingBag,
-  Trash2,
+  SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
-import Input from '../../components/common/Input.jsx';
-import Loader from '../../components/common/Loader.jsx';
-import { isMockApiMode } from '../../services/api.js';
-import { formatCurrencyValue, toMinorUnits } from '../preferences/preferencesApi.js';
+import Skeleton from '../../components/common/Skeleton.jsx';
+import { useAuth } from '../../hooks/useAuth.js';
+import { ROUTES } from '../../utils/constants.js';
+import { listClosetItemsRequest } from '../closet/closetApi.js';
+import {
+  getUserPreferencesBundleRequest,
+  toMinorUnits,
+} from '../preferences/preferencesApi.js';
+import { formatBudgetRangeLabel } from '../preferences/preferencesConfig.js';
+import { getStyleDnaRequest } from '../styleDNA/styleDNAApi.js';
+import ProductCard, { ProductDetailModal } from './ProductCard.jsx';
+import ShoppingFilters from './ShoppingFilters.jsx';
+import Wishlist from './Wishlist.jsx';
 import {
   addToWishlist,
+  buildClosetCategoryCounts,
+  evaluateProductPersonalization,
+  listCatalogBrands,
   listCatalogProducts,
   listWishlistItems,
   removeFromWishlist,
@@ -25,65 +39,69 @@ import {
   updateWishlistStatus,
 } from './shoppingApi.js';
 
-function Shopping() {
+function ShoppingContent() {
   const [activeTab, setActiveTab] = useState('catalog');
   const [loading, setLoading] = useState(true);
+  const [contextLoading, setContextLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   const [products, setProducts] = useState([]);
   const [wishlist, setWishlist] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [closetItems, setClosetItems] = useState([]);
+  const [styleDna, setStyleDna] = useState(null);
+  const [preferences, setPreferences] = useState(null);
 
   const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [brandFilter, setBrandFilter] = useState('');
+  const [minPriceMajor, setMinPriceMajor] = useState('');
   const [maxPriceMajor, setMaxPriceMajor] = useState('');
+  const [sortBy, setSortBy] = useState('relevance');
+  const [includeDemo, setIncludeDemo] = useState(false);
 
+  const [wishlistStatusFilter, setWishlistStatusFilter] = useState('');
+  const [wishlistCategoryFilter, setWishlistCategoryFilter] = useState('');
   const [noteDrafts, setNoteDrafts] = useState({});
-  const mockMode = isMockApiMode();
+  const [busyProductIds, setBusyProductIds] = useState({});
+  const [detailProduct, setDetailProduct] = useState(null);
 
-  const loadData = async (overrides = {}) => {
-    setLoading(true);
-    setError('');
-    try {
-      const maxMinor =
-        overrides.maxPriceMajor !== undefined
-          ? toMinorUnits(overrides.maxPriceMajor)
-          : toMinorUnits(maxPriceMajor);
+  const fetchSeqRef = useRef(0);
 
-      const [catalogRes, wishlistRes] = await Promise.all([
-        listCatalogProducts({
-          search: overrides.search ?? searchFilter,
-          category: overrides.category ?? categoryFilter,
-          max_price: maxMinor,
-          limit: 50,
-        }),
-        listWishlistItems({ limit: 50 }),
-      ]);
+  const fetchCatalogAndWishlist = useCallback(
+    async (overrides = {}) => {
+      const seq = ++fetchSeqRef.current;
+      setLoading(true);
+      setError('');
 
-      setProducts(catalogRes.items);
-      setWishlist(wishlistRes.items);
-      const drafts = {};
-      for (const entry of wishlistRes.items) {
-        drafts[entry.product_id] = entry.notes || '';
-      }
-      setNoteDrafts(drafts);
-    } catch (err) {
-      setError(err.message || 'Unable to load shopping data.');
-    } finally {
-      setLoading(false);
-    }
-  };
+      const nextSearch = overrides.search !== undefined ? overrides.search : searchFilter;
+      const nextCategory =
+        overrides.category !== undefined ? overrides.category : categoryFilter;
+      const nextBrand = overrides.brandId !== undefined ? overrides.brandId : brandFilter;
+      const nextMinMajor =
+        overrides.minPriceMajor !== undefined ? overrides.minPriceMajor : minPriceMajor;
+      const nextMaxMajor =
+        overrides.maxPriceMajor !== undefined ? overrides.maxPriceMajor : maxPriceMajor;
+      const nextIncludeDemo =
+        overrides.includeDemo !== undefined ? overrides.includeDemo : includeDemo;
 
-  useEffect(() => {
-    let active = true;
-
-    async function initShopping() {
       try {
         const [catalogRes, wishlistRes] = await Promise.all([
-          listCatalogProducts({ limit: 50 }),
-          listWishlistItems({ limit: 50 }),
+          listCatalogProducts({
+            search: nextSearch,
+            category: nextCategory,
+            brand_id: nextBrand || null,
+            min_price: toMinorUnits(nextMinMajor),
+            max_price: toMinorUnits(nextMaxMajor),
+            currency: 'INR',
+            include_demo: nextIncludeDemo,
+            limit: 60,
+          }),
+          listWishlistItems({ limit: 60 }),
         ]);
-        if (!active) return;
+
+        if (seq !== fetchSeqRef.current) return;
         setProducts(catalogRes.items);
         setWishlist(wishlistRes.items);
         const drafts = {};
@@ -92,39 +110,161 @@ function Shopping() {
         }
         setNoteDrafts(drafts);
       } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load shopping data.');
+        if (seq === fetchSeqRef.current) {
+          setError(err.message || 'Unable to load shopping catalog.');
         }
       } finally {
-        if (active) {
+        if (seq === fetchSeqRef.current) {
           setLoading(false);
         }
       }
-    }
+    },
+    [brandFilter, categoryFilter, includeDemo, maxPriceMajor, minPriceMajor, searchFilter]
+  );
 
-    initShopping();
+  useEffect(() => {
+    let active = true;
+    const seq = ++fetchSeqRef.current;
+
+    Promise.allSettled([
+      listCatalogProducts({ include_demo: false, limit: 60 }),
+      listWishlistItems({ limit: 60 }),
+      listCatalogBrands(),
+      listClosetItemsRequest({ limit: 100 }),
+      getStyleDnaRequest(),
+      getUserPreferencesBundleRequest(),
+    ]).then(([catalogRes, wishlistRes, brandsRes, closetRes, dnaRes, prefsRes]) => {
+      if (!active || seq !== fetchSeqRef.current) return;
+
+      if (catalogRes.status === 'fulfilled') {
+        setProducts(catalogRes.value.items);
+      } else {
+        setError(catalogRes.reason?.message || 'Unable to load shopping catalog.');
+      }
+
+      if (wishlistRes.status === 'fulfilled') {
+        setWishlist(wishlistRes.value.items);
+        const drafts = {};
+        for (const entry of wishlistRes.value.items) {
+          drafts[entry.product_id] = entry.notes || '';
+        }
+        setNoteDrafts(drafts);
+      }
+      setLoading(false);
+
+      if (brandsRes.status === 'fulfilled') setBrands(brandsRes.value);
+      if (closetRes.status === 'fulfilled') {
+        setClosetItems(Array.isArray(closetRes.value?.items) ? closetRes.value.items : []);
+      }
+      if (dnaRes.status === 'fulfilled') setStyleDna(dnaRes.value);
+      if (prefsRes.status === 'fulfilled') setPreferences(prefsRes.value);
+      setContextLoading(false);
+    });
+
     return () => {
       active = false;
     };
   }, []);
 
-  const wishlistProductIds = new Set(wishlist.map((item) => item.product_id));
+  const brandMap = useMemo(() => {
+    const map = {};
+    for (const b of brands) {
+      map[b.id] = b.name;
+    }
+    return map;
+  }, [brands]);
+
+  const wishlistProductIds = useMemo(
+    () => new Set(wishlist.map((item) => item.product_id)),
+    [wishlist]
+  );
+
+  const preferredBrandIds = useMemo(
+    () => new Set((preferences?.brands || []).map((b) => Number(b.id))),
+    [preferences]
+  );
+
+  const closetCategoryCounts = useMemo(
+    () => (contextLoading ? null : buildClosetCategoryCounts(closetItems)),
+    [closetItems, contextLoading]
+  );
+
+  const personalizationInput = useMemo(
+    () => ({
+      preferredBrandIds,
+      budgetMinPaise:
+        preferences?.budgetMinRupees !== null && preferences?.budgetMinRupees !== undefined
+          ? toMinorUnits(preferences.budgetMinRupees)
+          : null,
+      budgetMaxPaise:
+        preferences?.budgetMaxRupees !== null && preferences?.budgetMaxRupees !== undefined
+          ? toMinorUnits(preferences.budgetMaxRupees)
+          : null,
+      preferredColors: Array.isArray(styleDna?.preferredColors)
+        ? styleDna.preferredColors
+        : [],
+      closetCategoryCounts,
+    }),
+    [closetCategoryCounts, preferences, preferredBrandIds, styleDna]
+  );
+
+  const annotatedProducts = useMemo(() => {
+    const enriched = products.map((product) => ({
+      product,
+      alignment: evaluateProductPersonalization(product, personalizationInput),
+    }));
+
+    return [...enriched].sort((a, b) => {
+      if (sortBy === 'price_asc') {
+        const pa = typeof a.product.price === 'number' ? a.product.price : Number.MAX_SAFE_INTEGER;
+        const pb = typeof b.product.price === 'number' ? b.product.price : Number.MAX_SAFE_INTEGER;
+        return pa - pb || a.product.name.localeCompare(b.product.name);
+      }
+      if (sortBy === 'price_desc') {
+        const pa = typeof a.product.price === 'number' ? a.product.price : -1;
+        const pb = typeof b.product.price === 'number' ? b.product.price : -1;
+        return pb - pa || a.product.name.localeCompare(b.product.name);
+      }
+      if (sortBy === 'relevance') {
+        if (b.alignment.score !== a.alignment.score) {
+          return b.alignment.score - a.alignment.score;
+        }
+      }
+      return a.product.name.localeCompare(b.product.name);
+    });
+  }, [personalizationInput, products, sortBy]);
+
+  const setProductBusy = (productId, busy) => {
+    setBusyProductIds((prev) => {
+      if (busy) return { ...prev, [productId]: true };
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  };
 
   const handleAddToWishlist = async (productId) => {
+    if (busyProductIds[productId] || wishlistProductIds.has(productId)) return;
+    setProductBusy(productId, true);
     setError('');
     setSuccess('');
     try {
       const added = await addToWishlist({ product_id: productId });
       setWishlist((prev) => [added, ...prev]);
       setNoteDrafts((prev) => ({ ...prev, [productId]: added.notes || '' }));
-      setSuccess('Added product to your wishlist.');
+      setSuccess(`Saved "${added.name}" to your wishlist.`);
     } catch (err) {
       setError(err.message || 'Could not add item to wishlist.');
+    } finally {
+      setProductBusy(productId, false);
     }
   };
 
   const handleToggleStatus = async (item) => {
+    if (busyProductIds[item.product_id]) return;
+    setProductBusy(item.product_id, true);
     setError('');
+    setSuccess('');
     const nextStatus = item.status === 'purchased' ? 'pending' : 'purchased';
     try {
       const updated = await updateWishlistStatus(item.product_id, nextStatus);
@@ -136,11 +276,16 @@ function Shopping() {
       setSuccess(`Marked "${item.name}" as ${nextStatus}.`);
     } catch (err) {
       setError(err.message || 'Could not update purchase status.');
+    } finally {
+      setProductBusy(item.product_id, false);
     }
   };
 
   const handleSaveNotes = async (productId) => {
+    if (busyProductIds[productId]) return;
+    setProductBusy(productId, true);
     setError('');
+    setSuccess('');
     try {
       const updated = await updateWishlistItem(productId, {
         notes: noteDrafts[productId]?.trim() || null,
@@ -148,51 +293,104 @@ function Shopping() {
       setWishlist((prev) =>
         prev.map((entry) => (entry.product_id === productId ? updated : entry))
       );
-      setSuccess('Wishlist notes updated.');
+      setSuccess('Wishlist note saved.');
     } catch (err) {
       setError(err.message || 'Could not update wishlist notes.');
+    } finally {
+      setProductBusy(productId, false);
     }
   };
 
   const handleRemoveWishlist = async (productId) => {
+    if (busyProductIds[productId]) return;
+    setProductBusy(productId, true);
     setError('');
+    setSuccess('');
     try {
       await removeFromWishlist(productId);
       setWishlist((prev) => prev.filter((item) => item.product_id !== productId));
       setSuccess('Removed item from wishlist.');
     } catch (err) {
       setError(err.message || 'Could not remove item from wishlist.');
+    } finally {
+      setProductBusy(productId, false);
     }
   };
 
-  const handleFilterSubmit = (e) => {
-    e.preventDefault();
-    loadData();
+  const handleApplyFilters = (event) => {
+    event?.preventDefault?.();
+    fetchCatalogAndWishlist();
   };
 
   const handleResetFilters = () => {
     setSearchFilter('');
     setCategoryFilter('');
+    setBrandFilter('');
+    setMinPriceMajor('');
     setMaxPriceMajor('');
-    loadData({ search: '', category: '', maxPriceMajor: '' });
+    setSortBy('relevance');
+    fetchCatalogAndWishlist({
+      search: '',
+      category: '',
+      brandId: '',
+      minPriceMajor: '',
+      maxPriceMajor: '',
+    });
   };
 
+  const handleToggleDemo = (checked) => {
+    setIncludeDemo(checked);
+    fetchCatalogAndWishlist({ includeDemo: checked });
+  };
+
+  const handleApplyUserBudget = () => {
+    const nextMin =
+      preferences?.budgetMinRupees !== null && preferences?.budgetMinRupees !== undefined
+        ? String(preferences.budgetMinRupees)
+        : '';
+    const nextMax =
+      preferences?.budgetMaxRupees !== null && preferences?.budgetMaxRupees !== undefined
+        ? String(preferences.budgetMaxRupees)
+        : '';
+    setMinPriceMajor(nextMin);
+    setMaxPriceMajor(nextMax);
+    fetchCatalogAndWishlist({
+      minPriceMajor: nextMin,
+      maxPriceMajor: nextMax,
+    });
+  };
+
+  const hasActiveFilter = Boolean(
+    searchFilter || categoryFilter || brandFilter || minPriceMajor || maxPriceMajor
+  );
+  const budgetLabel = formatBudgetRangeLabel(
+    preferences?.budgetMinRupees,
+    preferences?.budgetMaxRupees
+  );
+  const alignedCount = annotatedProducts.filter((entry) => entry.alignment.isAligned).length;
+  const missingCategories = closetCategoryCounts
+    ? Object.entries(closetCategoryCounts)
+        .filter(([, count]) => count === 0)
+        .map(([cat]) => cat)
+    : [];
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Curated Sourcing
+    <div className="mx-auto w-full max-w-[1200px] min-w-0 space-y-5 sm:space-y-6">
+      {/* Editorial Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-[11px] sm:text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+            CURATED WARDROBE ADDITIONS
           </p>
-          <h1 className="font-heading text-[length:var(--text-h2)] font-semibold">
-            Shopping &amp; Wishlist
+          <h1 className="font-heading text-[1.75rem] sm:text-[length:var(--text-h1)] leading-[1.12] text-[var(--color-text-primary)]">
+            Shopping Recommendations
           </h1>
-          <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Browse verified catalog entries and track planned wardrobe additions.
+          <p className="max-w-[62ch] text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+            Discover pieces that complement your wardrobe and personal style.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0" role="tablist" aria-label="Shopping views">
           <Button
             type="button"
             variant={activeTab === 'catalog' ? 'primary' : 'outline'}
@@ -212,16 +410,102 @@ function Shopping() {
             Wishlist ({wishlist.length})
           </Button>
         </div>
-      </div>
+      </header>
 
+      {/* Personalization & Wardrobe Alignment Summary */}
+      <Card
+        surface="surface"
+        padding="none"
+        bordered
+        className="border-[#C9CFC0] bg-[#DCE4D3]/45 px-4 py-3.5 sm:px-5"
+      >
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#55694C]">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Profile &amp; Wardrobe Context</span>
+              {alignedCount > 0 && (
+                <Badge variant="success" size="sm">
+                  {alignedCount} profile-aligned
+                </Badge>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+              <Link
+                to={ROUTES.CLOSET}
+                className="inline-flex items-center gap-1 rounded-full border border-[#B9C5AE] bg-[var(--color-surface-elevated)] px-2.5 py-0.5 font-medium text-[var(--color-text-primary)] no-underline hover:bg-[var(--color-bg)]"
+              >
+                <Shirt size={12} className="text-[#55694C]" aria-hidden="true" />
+                <span>
+                  {contextLoading
+                    ? 'Loading closet...'
+                    : `${closetItems.length} closet ${closetItems.length === 1 ? 'item' : 'items'}`}
+                </span>
+              </Link>
+
+              {budgetLabel && (
+                <button
+                  type="button"
+                  onClick={handleApplyUserBudget}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#B9C5AE] bg-[var(--color-surface-elevated)] px-2.5 py-0.5 font-medium text-[var(--color-primary)] hover:bg-[var(--color-bg)]"
+                  title="Filter catalog to your saved INR budget"
+                >
+                  <SlidersHorizontal size={11} aria-hidden="true" />
+                  <span>Budget: {budgetLabel} (Apply)</span>
+                </button>
+              )}
+
+              {(preferences?.brands || []).length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-[#B9C5AE] bg-[var(--color-surface-elevated)] px-2.5 py-0.5 font-medium text-[var(--color-text-primary)]">
+                  Brands:{' '}
+                  {preferences.brands
+                    .slice(0, 2)
+                    .map((b) => b.name)
+                    .join(', ')}
+                </span>
+              )}
+
+              {missingCategories.length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-dashed border-[#A4B494] bg-[var(--color-surface-elevated)]/80 px-2.5 py-0.5 font-medium text-[#55694C]">
+                  0 closet pieces in: {missingCategories.slice(0, 3).join(', ')}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <Link
+            to={ROUTES.PREFERENCES}
+            className="inline-flex shrink-0 items-center text-[12px] font-semibold text-[#55694C] no-underline hover:underline"
+          >
+            Update budget &amp; brands
+          </Link>
+        </div>
+      </Card>
+
+      {/* Feedback & Retry Banners */}
       {error && (
-        <ErrorMessage
-          variant="error"
-          title="Shopping action failed"
-          message={error}
-          onDismiss={() => setError('')}
-        />
+        <div className="space-y-2">
+          <ErrorMessage
+            variant="error"
+            title="Shopping request failed"
+            message={error}
+            onDismiss={() => setError('')}
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              leftIcon={<RefreshCw size={14} />}
+              onClick={() => fetchCatalogAndWishlist()}
+            >
+              Retry
+            </Button>
+          </div>
+        </div>
       )}
+
       {success && (
         <ErrorMessage
           variant="success"
@@ -233,217 +517,136 @@ function Shopping() {
 
       {activeTab === 'catalog' && (
         <>
-          <Card padding="sm">
-            <form
-              onSubmit={handleFilterSubmit}
-              className="grid gap-3 md:grid-cols-4 md:items-end"
-            >
-              <Input
-                id="shopping-search"
-                label="Search Catalog"
-                placeholder="Search products..."
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                leftIcon={<Search size={15} />}
-              />
-              <Input
-                id="shopping-category"
-                label="Category"
-                placeholder="e.g., top, bottom"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-              />
-              <Input
-                id="shopping-max-price"
-                type="number"
-                min="0"
-                label="Max Price (INR)"
-                placeholder="e.g., 5000"
-                value={maxPriceMajor}
-                onChange={(e) => setMaxPriceMajor(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <Button type="submit" variant="secondary">
-                  Apply
-                </Button>
-                <Button type="button" variant="ghost" onClick={handleResetFilters}>
-                  Reset
-                </Button>
-              </div>
-            </form>
-          </Card>
+          <ShoppingFilters
+            search={searchFilter}
+            category={categoryFilter}
+            brandId={brandFilter}
+            minPriceMajor={minPriceMajor}
+            maxPriceMajor={maxPriceMajor}
+            sortBy={sortBy}
+            includeDemo={includeDemo}
+            brands={brands}
+            loading={loading}
+            onSearchChange={setSearchFilter}
+            onCategoryChange={setCategoryFilter}
+            onBrandChange={setBrandFilter}
+            onMinPriceChange={setMinPriceMajor}
+            onMaxPriceChange={setMaxPriceMajor}
+            onSortChange={setSortBy}
+            onToggleDemo={handleToggleDemo}
+            onApply={handleApplyFilters}
+            onReset={handleResetFilters}
+          />
+
+          {includeDemo && products.some((p) => p.is_demonstration) && (
+            <ErrorMessage
+              variant="info"
+              title="Demonstration catalog preview active"
+              message="Items labeled Demo Catalog come from development seed records (example.com) rather than verified live merchant stores. Wishlist actions still persist to your account."
+            />
+          )}
 
           {loading ? (
-            <Loader mode="section" message="Loading product catalog..." />
-          ) : products.length === 0 ? (
-            <Card>
+            <div
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              aria-busy="true"
+              aria-label="Loading catalog products"
+            >
+              {[1, 2, 3, 4].map((slot) => (
+                <Skeleton key={slot} variant="card" />
+              ))}
+            </div>
+          ) : annotatedProducts.length === 0 ? (
+            hasActiveFilter ? (
               <EmptyState
                 icon={<ShoppingBag size={24} />}
-                title="No verified products in catalog"
-                description="Real merchant product listings are not populated in the database yet. StyleSense never substitutes fabricated inventory in production mode."
+                title="No matching products found"
+                description="Try broadening your search keywords, category, brand, or INR price limits."
+                primaryAction={{
+                  label: 'Reset Filters',
+                  onClick: handleResetFilters,
+                }}
               />
-            </Card>
+            ) : (
+              <EmptyState
+                icon={<ShoppingBag size={24} />}
+                title="No verified merchant listings available yet"
+                description="Verified external merchant inventory has not been imported into the catalog database yet. You can preview the 20 seeded demonstration catalog items in development mode to test filtering and wishlist saving."
+                primaryAction={{
+                  label: 'Preview Demonstration Catalog',
+                  icon: <Eye size={16} />,
+                  onClick: () => handleToggleDemo(true),
+                }}
+              />
+            )
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {products.map((product) => {
-                const inWishlist = wishlistProductIds.has(product.id);
-                const isDemo = Boolean(product.is_demonstration || product.is_mock);
-                return (
-                  <Card key={product.id} className="flex flex-col justify-between gap-4">
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h2 className="font-semibold text-[var(--color-text-primary)]">
-                            {product.name}
-                          </h2>
-                          <p className="text-[length:var(--text-caption)] capitalize text-[var(--color-text-secondary)]">
-                            {product.category}
-                          </p>
-                        </div>
-                        <Badge variant={product.is_verified ? 'success' : 'warning'}>
-                          {product.is_verified
-                            ? 'Verified'
-                            : isDemo
-                              ? 'Demo / Unverified'
-                              : 'Unverified'}
-                        </Badge>
-                      </div>
-
-                      {product.description && (
-                        <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-                          {product.description}
-                        </p>
-                      )}
-
-                      <p className="text-[length:var(--text-h3)] font-semibold text-[var(--color-primary)]">
-                        {formatCurrencyValue(product.price, product.currency)}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
-                      {product.product_url && (
-                        <a
-                          href={product.product_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[length:var(--text-caption)] font-semibold text-[var(--color-primary)] hover:underline"
-                        >
-                          <span>View Source</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={inWishlist ? 'secondary' : 'primary'}
-                        disabled={inWishlist}
-                        onClick={() => handleAddToWishlist(product.id)}
-                        leftIcon={<Heart size={13} />}
-                      >
-                        {inWishlist ? 'In Wishlist' : 'Add to Wishlist'}
-                      </Button>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
+            <section aria-label="Shopping catalog">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+                {annotatedProducts.map(({ product, alignment }) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    brandName={product.brand_id ? brandMap[product.brand_id] : ''}
+                    alignment={alignment}
+                    inWishlist={wishlistProductIds.has(product.id)}
+                    isAdding={Boolean(busyProductIds[product.id])}
+                    onAddToWishlist={handleAddToWishlist}
+                    onOpenDetail={setDetailProduct}
+                  />
+                ))}
+              </div>
+            </section>
           )}
         </>
       )}
 
       {activeTab === 'wishlist' && (
-        <>
-          {loading ? (
-            <Loader mode="section" message="Loading wishlist..." />
-          ) : wishlist.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<Heart size={24} />}
-                title="Your wishlist is empty"
-                description="Save verified catalog items here to track budget, notes, and purchase status."
-              />
-            </Card>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {wishlist.map((item) => (
-                <Card key={item.product_id} className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="font-semibold text-[var(--color-text-primary)]">
-                        {item.name}
-                      </h2>
-                      <p className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
-                        {formatCurrencyValue(item.price, item.currency)} •{' '}
-                        <span className="capitalize">{item.category}</span>
-                      </p>
-                    </div>
-                    <Badge
-                      variant={item.status === 'purchased' ? 'success' : 'neutral'}
-                    >
-                      {item.status || 'pending'}
-                    </Badge>
-                  </div>
-
-                  {!mockMode && (
-                    <div className="flex gap-2">
-                      <Input
-                        id={`wishlist-notes-${item.product_id}`}
-                        placeholder="Add sizing or styling note..."
-                        value={noteDrafts[item.product_id] ?? ''}
-                        onChange={(e) =>
-                          setNoteDrafts((prev) => ({
-                            ...prev,
-                            [item.product_id]: e.target.value,
-                          }))
-                        }
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleSaveNotes(item.product_id)}
-                      >
-                        Save Note
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
-                    {!mockMode ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleToggleStatus(item)}
-                        leftIcon={<CheckCircle2 size={14} />}
-                      >
-                        {item.status === 'purchased'
-                          ? 'Mark Pending'
-                          : 'Mark Purchased'}
-                      </Button>
-                    ) : (
-                      <span className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
-                        Mock wishlist item
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleRemoveWishlist(item.product_id)}
-                      leftIcon={<Trash2 size={14} />}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </>
+        <Wishlist
+          items={wishlist}
+          brandMap={brandMap}
+          noteDrafts={noteDrafts}
+          statusFilter={wishlistStatusFilter}
+          categoryFilter={wishlistCategoryFilter}
+          loading={loading}
+          busyIds={busyProductIds}
+          onStatusFilterChange={setWishlistStatusFilter}
+          onCategoryFilterChange={setWishlistCategoryFilter}
+          onNoteDraftChange={(productId, val) =>
+            setNoteDrafts((prev) => ({ ...prev, [productId]: val }))
+          }
+          onSaveNotes={handleSaveNotes}
+          onToggleStatus={handleToggleStatus}
+          onRemove={handleRemoveWishlist}
+          onBrowseCatalog={() => setActiveTab('catalog')}
+        />
       )}
+
+      {/* Product Detail Modal */}
+      <ProductDetailModal
+        product={detailProduct}
+        brandName={
+          detailProduct?.brand_id ? brandMap[detailProduct.brand_id] : ''
+        }
+        alignment={
+          detailProduct
+            ? evaluateProductPersonalization(detailProduct, personalizationInput)
+            : null
+        }
+        inWishlist={Boolean(detailProduct && wishlistProductIds.has(detailProduct.id))}
+        isBusy={Boolean(detailProduct && busyProductIds[detailProduct.id])}
+        isOpen={Boolean(detailProduct)}
+        onClose={() => setDetailProduct(null)}
+        onAddToWishlist={handleAddToWishlist}
+        onRemoveFromWishlist={handleRemoveWishlist}
+      />
     </div>
   );
+}
+
+function Shopping() {
+  const { user } = useAuth();
+  const userKey = user?.id ?? user?.email ?? 'anonymous';
+  return <ShoppingContent key={userKey} />;
 }
 
 export default Shopping;

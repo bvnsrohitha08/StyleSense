@@ -1,368 +1,420 @@
-import { useEffect, useState } from 'react';
-import { Bot, Image as ImageIcon, MessageSquarePlus, Send, Trash2, User } from 'lucide-react';
-import Badge from '../../components/common/Badge.jsx';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MessageSquarePlus } from 'lucide-react';
 import Button from '../../components/common/Button.jsx';
-import Card from '../../components/common/Card.jsx';
-import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
-import Input from '../../components/common/Input.jsx';
-import Loader from '../../components/common/Loader.jsx';
+import { useAuth } from '../../hooks/useAuth.js';
+import { listClosetItemsRequest } from '../closet/closetApi.js';
+import { getUserPreferencesBundleRequest } from '../preferences/preferencesApi.js';
+import { getStyleDnaRequest } from '../styleDNA/styleDNAApi.js';
+import ChatHistory from './ChatHistory.jsx';
+import ChatWindow from './ChatWindow.jsx';
 import {
   deleteConversation,
   getConversationDetail,
   listConversations,
+  renameConversation,
   sendAssistantMessage,
 } from './assistantApi.js';
 
-function FashionAssistant() {
+function FashionAssistantContent() {
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [contextLoading, setContextLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
 
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [lastTurnMeta, setLastTurnMeta] = useState(null);
+  const [turnMetaByMsgId, setTurnMetaByMsgId] = useState({});
+
+  const [closetCount, setClosetCount] = useState(null);
+  const [styleDna, setStyleDna] = useState(null);
+  const [preferences, setPreferences] = useState(null);
 
   const [messageInput, setMessageInput] = useState('');
-  const [imageUrlInput, setImageUrlInput] = useState('');
-  const [showImageField, setShowImageField] = useState(false);
+  const [imageInput, setImageInput] = useState('');
+  const [lastFailedSubmission, setLastFailedSubmission] = useState(null);
+
+  const [pageError, setPageError] = useState('');
+  const [composerError, setComposerError] = useState(null);
+  const [serviceStatus, setServiceStatus] = useState('ready');
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+
+  const sendingLockRef = useRef(false);
+  const convFetchSeqRef = useRef(0);
+
+  const refreshConversations = useCallback(async () => {
+    try {
+      const response = await listConversations({ limit: 50 });
+      setConversations(response.items);
+      return response.items;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
+    const seq = ++convFetchSeqRef.current;
 
-    async function initConversations() {
-      try {
-        const response = await listConversations({ limit: 50 });
-        if (!active) return;
-        setConversations(response.items);
-        if (response.items.length > 0) {
-          const firstId = response.items[0].id;
+    Promise.allSettled([
+      listConversations({ limit: 50 }),
+      listClosetItemsRequest({ limit: 100 }),
+      getStyleDnaRequest(),
+      getUserPreferencesBundleRequest(),
+    ]).then(async ([convRes, closetRes, dnaRes, prefsRes]) => {
+      if (!active || seq !== convFetchSeqRef.current) return;
+
+      if (convRes.status === 'fulfilled') {
+        const items = convRes.value.items || [];
+        setConversations(items);
+        if (items.length > 0) {
+          const firstId = items[0].id;
           setActiveConversationId(firstId);
           setLoadingMessages(true);
-          const detail = await getConversationDetail(firstId);
-          if (active) {
-            setMessages(Array.isArray(detail.messages) ? detail.messages : []);
-            setLoadingMessages(false);
+          try {
+            const detail = await getConversationDetail(firstId);
+            if (active && seq === convFetchSeqRef.current) {
+              setMessages(Array.isArray(detail.messages) ? detail.messages : []);
+            }
+          } catch (err) {
+            if (active) {
+              setPageError(err.message || 'Unable to load conversation messages.');
+            }
+          } finally {
+            if (active) {
+              setLoadingMessages(false);
+            }
           }
         }
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load assistant conversations.');
-          setLoadingMessages(false);
-        }
-      } finally {
-        if (active) {
-          setLoadingList(false);
-        }
+      } else {
+        setPageError(
+          convRes.reason?.message || 'Unable to load assistant conversations.'
+        );
       }
-    }
+      setLoadingList(false);
 
-    initConversations();
+      if (closetRes.status === 'fulfilled') {
+        setClosetCount(
+          closetRes.value?.count ?? closetRes.value?.items?.length ?? 0
+        );
+      }
+      if (dnaRes.status === 'fulfilled') {
+        setStyleDna(dnaRes.value);
+      }
+      if (prefsRes.status === 'fulfilled') {
+        setPreferences(prefsRes.value);
+      }
+      setContextLoading(false);
+    });
+
     return () => {
       active = false;
     };
   }, []);
 
   const selectConversation = async (conversationId) => {
+    if (!conversationId || conversationId === activeConversationId) return;
+    const seq = ++convFetchSeqRef.current;
     setActiveConversationId(conversationId);
     setLoadingMessages(true);
-    setError('');
+    setPageError('');
+    setComposerError(null);
     try {
       const detail = await getConversationDetail(conversationId);
-      setMessages(Array.isArray(detail.messages) ? detail.messages : []);
+      if (seq === convFetchSeqRef.current) {
+        setMessages(Array.isArray(detail.messages) ? detail.messages : []);
+      }
     } catch (err) {
-      setError(err.message || 'Unable to load messages for this conversation.');
+      if (seq === convFetchSeqRef.current) {
+        setPageError(err.message || 'Unable to load messages for this conversation.');
+      }
     } finally {
-      setLoadingMessages(false);
+      if (seq === convFetchSeqRef.current) {
+        setLoadingMessages(false);
+      }
     }
   };
 
   const handleStartNewChat = () => {
+    convFetchSeqRef.current += 1;
     setActiveConversationId(null);
     setMessages([]);
-    setLastTurnMeta(null);
-    setError('');
+    setPageError('');
+    setComposerError(null);
+    setLastFailedSubmission(null);
   };
 
-  const handleDeleteConversation = async (convId) => {
-    setError('');
+  const handleRenameConversation = async (conversationId, newTitle) => {
+    setPageError('');
     try {
-      await deleteConversation(convId);
-      const remaining = conversations.filter((c) => c.id !== convId);
+      const updated = await renameConversation(conversationId, newTitle);
+      setConversations((prev) =>
+        prev.map((conv) => (conv.id === conversationId ? updated : conv))
+      );
+    } catch (err) {
+      setPageError(err.message || 'Failed to rename conversation.');
+    }
+  };
+
+  const handleDeleteConversation = async (conversationId) => {
+    setPageError('');
+    try {
+      await deleteConversation(conversationId);
+      const remaining = conversations.filter((c) => c.id !== conversationId);
       setConversations(remaining);
-      if (activeConversationId === convId) {
-        setLastTurnMeta(null);
+      if (activeConversationId === conversationId) {
         if (remaining.length > 0) {
-          await selectConversation(remaining[0].id);
+          const nextId = remaining[0].id;
+          setActiveConversationId(nextId);
+          setLoadingMessages(true);
+          try {
+            const detail = await getConversationDetail(nextId);
+            setMessages(Array.isArray(detail.messages) ? detail.messages : []);
+          } finally {
+            setLoadingMessages(false);
+          }
         } else {
           setActiveConversationId(null);
           setMessages([]);
         }
       }
     } catch (err) {
-      setError(err.message || 'Failed to delete conversation.');
+      setPageError(err.message || 'Failed to delete conversation.');
     }
   };
 
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
-    const trimmed = messageInput.trim();
+  const submitPrompt = async (promptOverride = null, imageOverride = null) => {
+    if (sendingLockRef.current) return;
+
+    const rawText = promptOverride !== null ? promptOverride : messageInput;
+    const rawImage = imageOverride !== null ? imageOverride : imageInput;
+    const trimmed = String(rawText || '').trim();
     if (!trimmed) {
-      setError('Enter a styling question or request before sending.');
+      setComposerError({
+        message: 'Enter a styling question or select a prompt before sending.',
+        technicalDetail: '',
+      });
       return;
     }
 
+    const cleanImage = String(rawImage || '').trim() || null;
+
+    sendingLockRef.current = true;
     setSending(true);
-    setError('');
+    setPageError('');
+    setComposerError(null);
+
     try {
       const turn = await sendAssistantMessage({
         message: trimmed,
         conversation_id: activeConversationId,
-        image_url: imageUrlInput.trim() || null,
+        image_url: cleanImage,
       });
 
       setActiveConversationId(turn.conversation_id);
       setMessages((prev) => [...prev, turn.user_message, turn.assistant_message]);
-      setLastTurnMeta({
-        conversation_id: turn.conversation_id,
-        model: turn.model,
-        provider: turn.provider,
-        sources: Array.isArray(turn.sources) ? turn.sources : [],
-        retrieved_context: turn.retrieved_context || null,
-      });
-      setMessageInput('');
-      setImageUrlInput('');
 
-      const refreshed = await listConversations({ limit: 50 });
-      setConversations(refreshed.items);
-    } catch (err) {
-      setError(
-        err.message ||
-          'Assistant request failed. Verify backend and standalone AI service connectivity.'
+      if (turn.assistant_message?.id) {
+        setTurnMetaByMsgId((prev) => ({
+          ...prev,
+          [turn.assistant_message.id]: {
+            model: turn.model || null,
+            provider: turn.provider || null,
+            sources: Array.isArray(turn.sources) ? turn.sources : [],
+            retrieved_context: turn.retrieved_context || null,
+          },
+        }));
+      }
+
+      setServiceStatus(
+        turn.ai_provider_configured ? 'connected' : 'ready'
       );
+      setMessageInput('');
+      setImageInput('');
+      setLastFailedSubmission(null);
+
+      await refreshConversations();
+    } catch (err) {
+      if (err?.isServiceUnavailable) {
+        setServiceStatus('unavailable');
+      }
+      setComposerError({
+        message:
+          err?.message ||
+          'Your AI stylist is temporarily unavailable. Please try again shortly.',
+        technicalDetail: err?.technicalDetail || '',
+      });
+      setMessageInput(trimmed);
+      setImageInput(cleanImage || '');
+      setLastFailedSubmission({
+        message: trimmed,
+        image_url: cleanImage,
+      });
+
+      // Refresh sidebar in case the backend persisted a new conversation thread before the AI step failed
+      const latest = await refreshConversations();
+      if (!activeConversationId && Array.isArray(latest) && latest.length > 0) {
+        const newest = latest[0];
+        if (newest?.title && trimmed.startsWith(newest.title.slice(0, 20))) {
+          setActiveConversationId(newest.id);
+          try {
+            const detail = await getConversationDetail(newest.id);
+            setMessages(Array.isArray(detail.messages) ? detail.messages : []);
+          } catch {
+            // Non-blocking
+          }
+        }
+      }
     } finally {
+      sendingLockRef.current = false;
       setSending(false);
     }
   };
 
+  const handleSelectSuggestion = (promptText) => {
+    setMessageInput(promptText);
+    submitPrompt(promptText, imageInput);
+  };
+
+  const handleRetryFailed = () => {
+    if (lastFailedSubmission) {
+      submitPrompt(lastFailedSubmission.message, lastFailedSubmission.image_url);
+      return;
+    }
+    submitPrompt(messageInput, imageInput);
+  };
+
+  useEffect(() => {
+    if (!mobileHistoryOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMobileHistoryOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileHistoryOpen]);
+
+  const activeConversation =
+    conversations.find((c) => c.id === activeConversationId) || null;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Personalized Styling AI
+    <div className="mx-auto w-full max-w-[1200px] min-w-0 space-y-5">
+      {/* Studio Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="text-[11px] sm:text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+            PERSONALIZED CONSULTATION STUDIO
           </p>
-          <h1 className="font-heading text-[length:var(--text-h2)] font-semibold">
+          <h1 className="font-heading text-[1.75rem] sm:text-[length:var(--text-h1)] leading-[1.12] text-[var(--color-text-primary)]">
             AI Fashion Assistant
           </h1>
-          <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Ask styling questions grounded in your Style DNA, digital closet, and shared
-            fashion knowledge base via the backend AI orchestrator.
+          <p className="max-w-[62ch] text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+            Discuss outfit pairings, colour harmony, and wardrobe styling grounded in your Style DNA and personal digital closet.
           </p>
         </div>
+
         <Button
           type="button"
           variant="secondary"
+          size="md"
+          disabled={sending}
           onClick={handleStartNewChat}
           leftIcon={<MessageSquarePlus size={16} />}
+          className="shrink-0 self-start sm:self-auto"
         >
           New Conversation
         </Button>
-      </div>
+      </header>
 
-      {error && (
+      {pageError && (
         <ErrorMessage
           variant="error"
-          title="Assistant request error"
-          message={error}
-          onDismiss={() => setError('')}
+          title="Could not load consultation data"
+          message={pageError}
+          onDismiss={() => setPageError('')}
         />
       )}
 
-      <div className="grid gap-5 lg:grid-cols-12">
-        <Card className="lg:col-span-4 space-y-3" padding="sm">
-          <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-2.5">
-            <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-              Conversations
-            </h2>
-            <Badge variant="neutral">{conversations.length}</Badge>
+      {/* Mobile Collapsible History Drawer */}
+      {mobileHistoryOpen && (
+        <div
+          className="fixed inset-0 z-[var(--z-modal)] flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Consultation history"
+        >
+          <div
+            className="fixed inset-0 bg-black/35"
+            onClick={() => setMobileHistoryOpen(false)}
+          />
+          <div className="relative z-10 h-full w-[min(86vw,300px)] bg-[var(--color-bg)] p-3 shadow-[var(--shadow-lg)]">
+            <ChatHistory
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              loading={loadingList}
+              busy={sending}
+              onSelectConversation={selectConversation}
+              onStartNewChat={handleStartNewChat}
+              onRenameConversation={handleRenameConversation}
+              onDeleteConversation={handleDeleteConversation}
+              showCloseButton
+              onCloseMobile={() => setMobileHistoryOpen(false)}
+            />
           </div>
+        </div>
+      )}
 
-          {loadingList ? (
-            <Loader mode="inline" message="Loading history..." />
-          ) : conversations.length === 0 ? (
-            <p className="py-6 text-center text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-              No saved conversations yet. Send a message to begin.
-            </p>
-          ) : (
-            <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
-              {conversations.map((conv) => {
-                const active = conv.id === activeConversationId;
-                return (
-                  <div
-                    key={conv.id}
-                    className={[
-                      'flex items-center justify-between gap-2 rounded-[var(--radius-input)] border px-3 py-2 transition-colors',
-                      active
-                        ? 'border-[var(--color-primary)] bg-[var(--color-primary)]/10'
-                        : 'border-[var(--color-border)] hover:bg-[var(--color-accent)]',
-                    ].join(' ')}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => selectConversation(conv.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <p className="truncate text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
-                        {conv.title || `Conversation #${conv.id}`}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${conv.title || 'conversation'}`}
-                      onClick={() => handleDeleteConversation(conv.id)}
-                      className="rounded p-1 text-[var(--color-text-secondary)] hover:text-[var(--color-error)]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
+      {/* Balanced Desktop Two-Panel Layout (264px Sidebar + Remaining Workspace) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start">
+        <div className="hidden lg:block min-w-0">
+          <ChatHistory
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            loading={loadingList}
+            busy={sending}
+            onSelectConversation={selectConversation}
+            onStartNewChat={handleStartNewChat}
+            onRenameConversation={handleRenameConversation}
+            onDeleteConversation={handleDeleteConversation}
+          />
+        </div>
 
-        <Card className="lg:col-span-8 flex flex-col justify-between gap-4 min-h-[520px]">
-          <div className="space-y-4 overflow-y-auto max-h-[420px] pr-1">
-            {loadingMessages ? (
-              <Loader mode="section" message="Loading messages..." />
-            ) : messages.length === 0 ? (
-              <EmptyState
-                icon={<Bot size={24} />}
-                title="Start a styling session"
-                description="Ask about outfit pairings for an upcoming event, fabric combinations, or attach an authorized garment image URL."
-              />
-            ) : (
-              messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                return (
-                  <div
-                    key={msg.id}
-                    className={[
-                      'flex gap-3 rounded-[var(--radius-card)] border p-3.5',
-                      isUser
-                        ? 'border-[var(--color-border)] bg-[var(--color-bg)]'
-                        : 'border-[var(--color-primary)]/25 bg-[var(--color-surface-elevated)]',
-                    ].join(' ')}
-                  >
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-[var(--color-primary)]">
-                      {isUser ? <User size={15} /> : <Bot size={15} />}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.04em]">
-                          {isUser ? 'You' : 'StyleSense AI'}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-wrap text-[length:var(--text-small)] text-[var(--color-text-primary)]">
-                        {msg.content}
-                      </p>
-                      {msg.image_url &&
-                        (msg.image_url.startsWith('https://') ||
-                          msg.image_url.startsWith('data:image/')) && (
-                          <img
-                            src={msg.image_url}
-                            alt="Attached styling reference"
-                            className="max-h-40 rounded-[var(--radius-input)] border border-[var(--color-border)] object-contain"
-                          />
-                        )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {lastTurnMeta &&
-            lastTurnMeta.conversation_id === activeConversationId && (
-              <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 text-[length:var(--text-caption)] text-[var(--color-text-secondary)] space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {lastTurnMeta.model && (
-                    <Badge variant="neutral">Model: {lastTurnMeta.model}</Badge>
-                  )}
-                  {lastTurnMeta.retrieved_context && (
-                    <span>
-                      Matched {lastTurnMeta.retrieved_context.matched_wardrobe_items}{' '}
-                      wardrobe items • {lastTurnMeta.retrieved_context.history_messages_used}{' '}
-                      history turns
-                    </span>
-                  )}
-                </div>
-                {lastTurnMeta.sources.length > 0 && (
-                  <div>
-                    <span className="font-semibold text-[var(--color-text-primary)]">
-                      Retrieved Sources:{' '}
-                    </span>
-                    {lastTurnMeta.sources
-                      .map((src) => {
-                        const label = src.source_title || src.title || src.source;
-                        return src.publisher ? `${label} (${src.publisher})` : label;
-                      })
-                      .join(', ')}
-                  </div>
-                )}
-              </div>
-            )}
-
-          <form
-            onSubmit={handleSendMessage}
-            className="space-y-3 border-t border-[var(--color-border)] pt-3"
-          >
-            {showImageField && (
-              <Input
-                id="assistant-image-url"
-                label="Authorized Image URL (Optional)"
-                placeholder="https://res.cloudinary.com/... or data:image/..."
-                value={imageUrlInput}
-                onChange={(e) => setImageUrlInput(e.target.value)}
-                helperText="Validated by backend ownership & URL checks before forwarding to AI vision."
-              />
-            )}
-
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <textarea
-                id="assistant-message-input"
-                rows={2}
-                value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
-                placeholder="Ask e.g., What should I wear for a summer client dinner?"
-                className="min-h-[44px] flex-1 rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)]"
-              />
-              <div className="flex items-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowImageField((prev) => !prev)}
-                  leftIcon={<ImageIcon size={15} />}
-                >
-                  {showImageField ? 'Hide Image' : 'Image'}
-                </Button>
-                <Button
-                  type="submit"
-                  loading={sending}
-                  leftIcon={<Send size={15} />}
-                >
-                  Send
-                </Button>
-              </div>
-            </div>
-          </form>
-        </Card>
+        <div className="min-w-0">
+          <ChatWindow
+            activeConversation={activeConversation}
+            messages={messages}
+            turnMetaByMsgId={turnMetaByMsgId}
+            loadingMessages={loadingMessages}
+            sending={sending}
+            messageInput={messageInput}
+            imageInput={imageInput}
+            onMessageInputChange={setMessageInput}
+            onImageInputChange={setImageInput}
+            onSend={() => submitPrompt()}
+            onSelectSuggestion={handleSelectSuggestion}
+            failedError={composerError}
+            onRetry={handleRetryFailed}
+            onDismissError={() => setComposerError(null)}
+            onOpenMobileHistory={() => setMobileHistoryOpen(true)}
+            onStartNewChat={handleStartNewChat}
+            contextLoading={contextLoading}
+            closetCount={closetCount}
+            styleDna={styleDna}
+            preferences={preferences}
+            serviceStatus={serviceStatus}
+          />
+        </div>
       </div>
     </div>
   );
+}
+
+function FashionAssistant() {
+  const { user } = useAuth();
+  const userKey = user?.id ?? user?.email ?? 'anonymous';
+  return <FashionAssistantContent key={userKey} />;
 }
 
 export default FashionAssistant;

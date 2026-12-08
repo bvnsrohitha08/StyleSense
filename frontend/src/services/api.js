@@ -136,6 +136,9 @@ export function extractApiError(
     data?.detail || validationMsg || data?.message || data?.error || '';
 
   if (serverMessage) return String(serverMessage);
+  if (error.code === 'ECONNABORTED') {
+    return 'The request timed out while waiting for the StyleSense server. If the service was waking up, please retry in a moment.';
+  }
   if (error.code === 'ERR_NETWORK' || !error.response) {
     return 'Unable to reach the StyleSense backend server. Ensure the API server is running and try again.';
   }

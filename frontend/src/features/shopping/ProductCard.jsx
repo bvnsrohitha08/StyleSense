@@ -1,0 +1,317 @@
+import { useState } from 'react';
+import {
+  Check,
+  ExternalLink,
+  Eye,
+  Heart,
+  ShoppingBag,
+  Sparkles,
+} from 'lucide-react';
+import Badge from '../../components/common/Badge.jsx';
+import Button from '../../components/common/Button.jsx';
+import Card from '../../components/common/Card.jsx';
+import Modal from '../../components/common/Modal.jsx';
+import {
+  formatCategoryLabel,
+  formatProductPrice,
+  isSafeExternalUrl,
+} from './shoppingApi.js';
+
+function ProductThumb({ imageUrl, name, category, size = 'card' }) {
+  const [failed, setFailed] = useState(false);
+  const canLoad =
+    !failed &&
+    typeof imageUrl === 'string' &&
+    (imageUrl.startsWith('https://') || imageUrl.startsWith('http://')) &&
+    !imageUrl.includes('example.com');
+
+  const heightClass = size === 'detail' ? 'aspect-[4/3] max-h-[240px]' : 'aspect-[4/3]';
+
+  return (
+    <div
+      className={[
+        'relative flex w-full items-center justify-center overflow-hidden rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[#F5F3EA]',
+        heightClass,
+      ].join(' ')}
+    >
+      {canLoad ? (
+        <img
+          src={imageUrl}
+          alt={name || 'Catalog item'}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-contain p-2"
+        />
+      ) : (
+        <div className="flex flex-col items-center justify-center gap-1.5 px-3 py-4 text-center">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#DCE4D3]/85 text-[#55694C]"
+          >
+            <ShoppingBag size={18} />
+          </span>
+          <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+            {formatCategoryLabel(category)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProductCard({
+  product,
+  brandName = '',
+  alignment = null,
+  inWishlist = false,
+  isAdding = false,
+  onAddToWishlist,
+  onOpenDetail,
+}) {
+  const isDemo = Boolean(product?.is_demonstration || product?.source === 'demo_catalog');
+  const isVerified = Boolean(product?.is_verified && !isDemo);
+  const safeLink = isSafeExternalUrl(product?.product_url) ? product.product_url : '';
+
+  return (
+    <Card
+      as="article"
+      surface="elevated"
+      padding="none"
+      bordered
+      className="flex min-w-0 flex-col justify-between overflow-hidden transition-[border-color,box-shadow] duration-[var(--duration-fast)] hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-sm)]"
+    >
+      <div>
+        <div className="relative border-b border-[var(--color-border)] bg-[#EDEBE1]/70 p-2.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+            <Badge
+              variant={isVerified ? 'success' : isDemo ? 'warning' : 'neutral'}
+              size="sm"
+            >
+              {isVerified
+                ? 'Verified Listing'
+                : isDemo
+                  ? 'Demo Catalog'
+                  : 'Catalog Item'}
+            </Badge>
+
+            {alignment?.isAligned && (
+              <Badge variant="primary" size="sm" icon={<Sparkles size={10} />}>
+                Match
+              </Badge>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenDetail?.(product)}
+            aria-label={`View details for ${product.name}`}
+            className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] rounded-[var(--radius-sm)]"
+          >
+            <ProductThumb
+              imageUrl={product.image_url}
+              name={product.name}
+              category={product.category}
+            />
+          </button>
+        </div>
+
+        <div className="space-y-2 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-medium text-[var(--color-text-secondary)]">
+            <span className="truncate max-w-[140px]">
+              {brandName || 'Catalog Brand'}
+            </span>
+            <span className="rounded-full bg-[var(--color-surface)] px-2 py-0.5 border border-[var(--color-border)]">
+              {formatCategoryLabel(product.category)}
+            </span>
+          </div>
+
+          <h3 className="font-heading text-[length:var(--text-h4)] leading-snug text-[var(--color-text-primary)] line-clamp-2 min-h-[2.6rem]">
+            {product.name}
+          </h3>
+
+          <p className="text-[1rem] font-semibold text-[var(--color-primary)]">
+            {formatProductPrice(product.price, product.currency)}
+          </p>
+
+          {alignment?.reasons?.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {alignment.reasons.slice(0, 2).map((reason) => (
+                <span
+                  key={reason}
+                  className="inline-flex items-center rounded-full border border-[#C9CFC0] bg-[#DCE4D3]/60 px-2 py-0.5 text-[10px] font-semibold text-[#30392B]"
+                >
+                  {reason}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            leftIcon={<Eye size={13} />}
+            onClick={() => onOpenDetail?.(product)}
+          >
+            Details
+          </Button>
+          {safeLink && !isDemo && (
+            <a
+              href={safeLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open external listing for ${product.name}`}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[12px] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          )}
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant={inWishlist ? 'secondary' : 'primary'}
+          loading={isAdding}
+          disabled={inWishlist || isAdding}
+          onClick={() => onAddToWishlist?.(product.id)}
+          leftIcon={inWishlist ? <Check size={13} /> : <Heart size={13} />}
+        >
+          {inWishlist ? 'Saved' : 'Wishlist'}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+export function ProductDetailModal({
+  product,
+  brandName = '',
+  alignment = null,
+  inWishlist = false,
+  isBusy = false,
+  isOpen,
+  onClose,
+  onAddToWishlist,
+  onRemoveFromWishlist,
+}) {
+  if (!product) {
+    return (
+      <Modal isOpen={false} onClose={onClose} title="Product Details" size="md">
+        {null}
+      </Modal>
+    );
+  }
+
+  const isDemo = Boolean(product.is_demonstration || product.source === 'demo_catalog');
+  const isVerified = Boolean(product.is_verified && !isDemo);
+  const safeLink = isSafeExternalUrl(product.product_url) ? product.product_url : '';
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={product.name}
+      description={`${brandName || 'Catalog Brand'} · ${formatCategoryLabel(product.category)}`}
+      size="md"
+    >
+      <div className="space-y-4">
+        <ProductThumb
+          imageUrl={product.image_url}
+          name={product.name}
+          category={product.category}
+          size="detail"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[#F5F3EA] px-3.5 py-2.5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-secondary)]">
+              Catalog Price
+            </p>
+            <p className="text-[1.15rem] font-semibold text-[var(--color-primary)]">
+              {formatProductPrice(product.price, product.currency)}
+            </p>
+          </div>
+
+          <Badge variant={isVerified ? 'success' : isDemo ? 'warning' : 'neutral'}>
+            {isVerified
+              ? 'Verified Merchant Listing'
+              : isDemo
+                ? 'Demonstration Entry (Not Live Store)'
+                : 'Unverified Entry'}
+          </Badge>
+        </div>
+
+        {product.description && (
+          <p className="text-[length:var(--text-small)] leading-relaxed text-[var(--color-text-primary)]">
+            {product.description}
+          </p>
+        )}
+
+        {alignment?.reasons?.length > 0 && (
+          <div className="space-y-1.5 rounded-[var(--radius-sm)] border border-[#C9CFC0] bg-[#DCE4D3]/50 p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#55694C]">
+              Why this fits your saved profile
+            </p>
+            <ul className="list-disc space-y-0.5 pl-4 text-[length:var(--text-small)] text-[var(--color-text-primary)]">
+              {alignment.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {isDemo && (
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            This record belongs to the development demonstration catalog (`example.com`). It is not a live commercial merchant listing.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
+          {safeLink ? (
+            <a
+              href={safeLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-3.5 py-2 text-[length:var(--text-small)] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
+            >
+              <span>{isDemo ? 'Demo Reference URL' : 'Open Merchant Listing'}</span>
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
+          ) : (
+            <span />
+          )}
+
+          {inWishlist ? (
+            <Button
+              type="button"
+              variant="outline"
+              loading={isBusy}
+              disabled={isBusy}
+              onClick={() => onRemoveFromWishlist?.(product.id)}
+            >
+              Remove from Wishlist
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              loading={isBusy}
+              disabled={isBusy}
+              leftIcon={<Heart size={15} />}
+              onClick={() => onAddToWishlist?.(product.id)}
+            >
+              Save to Wishlist
+            </Button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export default ProductCard;

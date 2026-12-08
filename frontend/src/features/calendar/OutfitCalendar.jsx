@@ -1,478 +1,538 @@
-import { useEffect, useState } from 'react';
-import { CalendarDays, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CalendarDays, CalendarPlus, ChevronRight, Plus, RefreshCw } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
-import Input from '../../components/common/Input.jsx';
-import Loader from '../../components/common/Loader.jsx';
 import Modal from '../../components/common/Modal.jsx';
-import { isMockApiMode } from '../../services/api.js';
-import { listClosetItems } from '../closet/closetApi.js';
-import { listRecommendations } from '../recommendations/recommendationApi.js';
+import Skeleton from '../../components/common/Skeleton.jsx';
+import { useAuth } from '../../hooks/useAuth.js';
+import { ROUTES } from '../../utils/constants.js';
+import { listClosetItemsRequest } from '../closet/closetApi.js';
+import { listRecommendations, formatLabel } from '../recommendations/recommendationApi.js';
+import CalendarView from './CalendarView.jsx';
+import EventCard, { GarmentThumb } from './EventCard.jsx';
+import ScheduleOutfit from './ScheduleOutfit.jsx';
 import {
   createCalendarEvent,
   deleteCalendarEvent,
   listCalendarEvents,
   updateCalendarEvent,
 } from './calendarApi.js';
+import {
+  addDaysIso,
+  buildMonthGrid,
+  formatLongDate,
+  formatMonthTitle,
+  formatShortDate,
+  groupEventsByDate,
+  parseIsoDate,
+  shiftMonth,
+  todayIso,
+} from './calendarUtils.js';
 
-function currentMonthValue() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
-}
+function OutfitCalendarContent() {
+  const navigate = useNavigate();
+  const initialToday = todayIso();
+  const initialParts = parseIsoDate(initialToday);
 
-function monthBounds(monthStr) {
-  if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return {};
-  const [yStr, mStr] = monthStr.split('-');
-  const year = Number(yStr);
-  const month = Number(mStr);
-  const lastDay = new Date(year, month, 0).getDate();
-  return {
-    start_date: `${monthStr}-01`,
-    end_date: `${monthStr}-${String(lastDay).padStart(2, '0')}`,
-  };
-}
+  const [view, setView] = useState({ year: initialParts.year, month: initialParts.month });
+  const [selectedDate, setSelectedDate] = useState(initialToday);
 
-function OutfitCalendar() {
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  const [monthFilter, setMonthFilter] = useState(currentMonthValue());
-  const [events, setEvents] = useState([]);
+  const [monthEvents, setMonthEvents] = useState([]);
+  const [upcoming, setUpcoming] = useState([]);
   const [outfits, setOutfits] = useState([]);
   const [closetItems, setClosetItems] = useState([]);
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
-  const [title, setTitle] = useState('');
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10));
-  const [occasion, setOccasion] = useState('');
-  const [notes, setNotes] = useState('');
-  const [sourceMode, setSourceMode] = useState('outfit');
-  const [selectedOutfitId, setSelectedOutfitId] = useState('');
-  const [selectedClothingIds, setSelectedClothingIds] = useState([]);
+  const [modalDate, setModalDate] = useState(initialToday);
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [busyEventIds, setBusyEventIds] = useState({});
+  const [previewEvent, setPreviewEvent] = useState(null);
 
-  const mockMode = isMockApiMode();
+  const seqRef = useRef(0);
+  const savingLockRef = useRef(false);
 
-  const loadCalendar = async (targetMonth = monthFilter) => {
-    setLoading(true);
-    setError('');
-    try {
-      const bounds = monthBounds(targetMonth);
-      const [eventsRes, outfitsRes, closetRes] = await Promise.all([
-        listCalendarEvents({ ...bounds, limit: 100 }),
-        listRecommendations({ limit: 50 }),
-        listClosetItems({ limit: 50 }),
-      ]);
-      setEvents(eventsRes.items);
-      setOutfits(outfitsRes.items);
-      setClosetItems(closetRes.items);
-    } catch (err) {
-      setError(err.message || 'Unable to load outfit calendar.');
-    } finally {
-      setLoading(false);
+  const today = todayIso();
+
+  const fetchMonth = async (year, month) => {
+    const { startIso, endIso } = buildMonthGrid(year, month);
+    const res = await listCalendarEvents({
+      start_date: startIso,
+      end_date: endIso,
+      limit: 100,
+    });
+    return res.items;
+  };
+
+  const fetchUpcoming = async () => {
+    const start = todayIso();
+    const res = await listCalendarEvents({
+      start_date: start,
+      end_date: addDaysIso(start, 30),
+      limit: 20,
+    });
+    return res.items;
+  };
+
+  const applyAll = (results, seq) => {
+    if (seq !== seqRef.current) return;
+    const [monthRes, upcomingRes, outfitsRes, closetRes] = results;
+    if (monthRes.status === 'fulfilled') {
+      setMonthEvents(monthRes.value);
+    } else {
+      setError(monthRes.reason?.message || 'Unable to load your outfit planner.');
     }
+    if (upcomingRes.status === 'fulfilled') setUpcoming(upcomingRes.value);
+    if (outfitsRes.status === 'fulfilled') setOutfits(outfitsRes.value.items);
+    if (closetRes.status === 'fulfilled') {
+      setClosetItems(Array.isArray(closetRes.value?.items) ? closetRes.value.items : []);
+    }
+    setLoading(false);
   };
 
   useEffect(() => {
     let active = true;
-
-    async function initCalendar() {
-      try {
-        const bounds = monthBounds(currentMonthValue());
-        const [eventsRes, outfitsRes, closetRes] = await Promise.all([
-          listCalendarEvents({ ...bounds, limit: 100 }),
-          listRecommendations({ limit: 50 }),
-          listClosetItems({ limit: 50 }),
-        ]);
-        if (!active) return;
-        setEvents(eventsRes.items);
-        setOutfits(outfitsRes.items);
-        setClosetItems(closetRes.items);
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load outfit calendar.');
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    initCalendar();
+    const seq = ++seqRef.current;
+    Promise.allSettled([
+      fetchMonth(initialParts.year, initialParts.month),
+      fetchUpcoming(),
+      listRecommendations({ limit: 100 }),
+      listClosetItemsRequest({ limit: 100 }),
+    ]).then((results) => {
+      if (active) applyAll(results, seq);
+    });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openScheduleModal = () => {
-    setEditingEvent(null);
-    setTitle('');
-    setEventDate(new Date().toISOString().slice(0, 10));
-    setOccasion('');
-    setNotes('');
-    setSourceMode(outfits.length > 0 || mockMode ? 'outfit' : 'closet');
-    setSelectedOutfitId(outfits[0]?.id ? String(outfits[0].id) : '');
-    setSelectedClothingIds([]);
-    setModalOpen(true);
+  const refreshAll = async (year = view.year, month = view.month) => {
+    const seq = ++seqRef.current;
+    const results = await Promise.allSettled([
+      fetchMonth(year, month),
+      fetchUpcoming(),
+      listRecommendations({ limit: 100 }),
+      listClosetItemsRequest({ limit: 100 }),
+    ]);
+    applyAll(results, seq);
   };
 
-  const openEditModal = (ev) => {
-    setEditingEvent(ev);
-    setTitle(ev.title || '');
-    setEventDate(ev.event_date || '');
-    setOccasion(ev.occasion || '');
-    setNotes(ev.notes || '');
-    setSourceMode('outfit');
-    setSelectedOutfitId(ev.outfit_id ? String(ev.outfit_id) : '');
-    setSelectedClothingIds([]);
-    setModalOpen(true);
-  };
-
-  const toggleClothingItem = (itemId) => {
-    setSelectedClothingIds((prev) =>
-      prev.includes(itemId)
-        ? prev.filter((id) => id !== itemId)
-        : [...prev, itemId]
-    );
-  };
-
-  const handleSaveEvent = async (e) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError('Event title is required.');
-      return;
-    }
-    if (!eventDate) {
-      setError('Event date is required.');
-      return;
-    }
-
-    const payload = {
-      title: title.trim(),
-      event_date: eventDate,
-      occasion: occasion.trim() || null,
-      notes: notes.trim() || null,
-    };
-
-    if (sourceMode === 'outfit' || mockMode) {
-      if (!selectedOutfitId) {
-        setError('Please select an outfit to schedule.');
-        return;
-      }
-      payload.outfit_id = Number(selectedOutfitId);
-    } else {
-      if (selectedClothingIds.length === 0) {
-        setError('Select at least one garment from your closet.');
-        return;
-      }
-      payload.clothing_item_ids = selectedClothingIds;
-    }
-
-    setSaving(true);
+  const goToMonth = async (year, month, nextSelected) => {
+    const seq = ++seqRef.current;
+    setView({ year, month });
+    setSelectedDate(nextSelected);
+    setLoading(true);
     setError('');
+    try {
+      const items = await fetchMonth(year, month);
+      if (seq === seqRef.current) setMonthEvents(items);
+    } catch (err) {
+      if (seq === seqRef.current) setError(err.message || 'Unable to load this month.');
+    } finally {
+      if (seq === seqRef.current) setLoading(false);
+    }
+  };
+
+  const handleStep = (delta) => {
+    const next = shiftMonth(view.year, view.month, delta);
+    const parts = parseIsoDate(today);
+    const selected =
+      parts.year === next.year && parts.month === next.month
+        ? today
+        : `${next.year}-${String(next.month).padStart(2, '0')}-01`;
+    goToMonth(next.year, next.month, selected);
+  };
+
+  const handleToday = () => {
+    const parts = parseIsoDate(today);
+    if (parts.year === view.year && parts.month === view.month) {
+      setSelectedDate(today);
+      return;
+    }
+    goToMonth(parts.year, parts.month, today);
+  };
+
+  const handleSelectDate = (iso) => {
+    setSelectedDate(iso);
+    const parts = parseIsoDate(iso);
+    if (parts && (parts.year !== view.year || parts.month !== view.month)) {
+      goToMonth(parts.year, parts.month, iso);
+    }
+  };
+
+  const openPlanModal = (dateIso = selectedDate) => {
+    setEditingEvent(null);
+    setModalDate(dateIso);
+    setModalError('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (event) => {
+    setEditingEvent(event);
+    setModalDate(event.event_date);
+    setModalError('');
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (payload, eventId) => {
+    if (savingLockRef.current) return;
+    savingLockRef.current = true;
+    setSaving(true);
+    setModalError('');
     setSuccess('');
     try {
-      if (editingEvent) {
-        await updateCalendarEvent(editingEvent.id, payload);
-        setSuccess('Calendar event updated.');
+      if (eventId) {
+        await updateCalendarEvent(eventId, payload);
       } else {
         await createCalendarEvent(payload);
-        setSuccess('Outfit scheduled on calendar.');
       }
       setModalOpen(false);
-      await loadCalendar(monthFilter);
+      const parts = parseIsoDate(payload.event_date);
+      const target = parts ? { year: parts.year, month: parts.month } : view;
+      setView(target);
+      setSelectedDate(payload.event_date);
+      setSuccess(
+        eventId
+          ? `Updated "${payload.title}" for ${formatShortDate(payload.event_date)}.`
+          : `Planned "${payload.title}" for ${formatShortDate(payload.event_date)}.`
+      );
+      await refreshAll(target.year, target.month);
     } catch (err) {
-      setError(err.message || 'Could not save calendar event.');
+      setModalError(err.message || 'Could not save this planned look.');
     } finally {
+      savingLockRef.current = false;
       setSaving(false);
     }
   };
 
-  const handleDeleteEvent = async (ev) => {
+  const handleDelete = async (event) => {
+    if (busyEventIds[event.id]) return;
+    setBusyEventIds((prev) => ({ ...prev, [event.id]: true }));
     setError('');
+    setSuccess('');
     try {
-      await deleteCalendarEvent(ev.id);
-      setEvents((prev) => prev.filter((entry) => entry.id !== ev.id));
-      setSuccess(`Removed "${ev.title}" from calendar.`);
+      await deleteCalendarEvent(event.id);
+      setMonthEvents((prev) => prev.filter((e) => e.id !== event.id));
+      setUpcoming((prev) => prev.filter((e) => e.id !== event.id));
+      setSuccess(`Removed "${event.title}" from your planner.`);
     } catch (err) {
-      setError(err.message || 'Could not delete calendar event.');
+      setError(err.message || 'Could not remove this planned look.');
+    } finally {
+      setBusyEventIds((prev) => {
+        const next = { ...prev };
+        delete next[event.id];
+        return next;
+      });
     }
   };
 
+  const outfitsById = useMemo(() => {
+    const map = {};
+    for (const o of outfits) map[o.id] = o;
+    return map;
+  }, [outfits]);
+
+  const eventsByDate = useMemo(() => groupEventsByDate(monthEvents), [monthEvents]);
+  const dayEvents = eventsByDate[selectedDate] || [];
+  const hasAnyPlanned = monthEvents.length > 0 || upcoming.length > 0;
+  const previewOutfit = previewEvent ? outfitsById[previewEvent.outfit_id] : null;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Event Planning
+    <div className="mx-auto w-full max-w-[1200px] min-w-0 space-y-4 sm:space-y-5">
+      {/* Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="text-[11px] sm:text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+            {formatMonthTitle(view.year, view.month)}
           </p>
-          <h1 className="font-heading text-[length:var(--text-h2)] font-semibold">
-            Outfit Calendar
+          <h1 className="font-heading text-[1.75rem] sm:text-[length:var(--text-h1)] leading-[1.12] text-[var(--color-text-primary)]">
+            Outfit Planner
           </h1>
-          <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Plan looks ahead for meetings, dinners, travel, and special occasions.
+          <p className="max-w-[60ch] text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+            Plan your looks ahead and make every day a stylish one.
           </p>
         </div>
 
-        <Button onClick={openScheduleModal} leftIcon={<Plus size={16} />}>
-          Schedule Outfit
-        </Button>
-      </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button type="button" size="sm" variant="outline" onClick={handleToday}>
+            Today
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            leftIcon={<Plus size={16} />}
+            onClick={() => openPlanModal()}
+          >
+            Plan an Outfit
+          </Button>
+        </div>
+      </header>
 
       {error && (
-        <ErrorMessage
-          variant="error"
-          title="Calendar action failed"
-          message={error}
-          onDismiss={() => setError('')}
-        />
+        <div className="space-y-2">
+          <ErrorMessage
+            variant="error"
+            title="Planner request failed"
+            message={error}
+            onDismiss={() => setError('')}
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              leftIcon={<RefreshCw size={14} />}
+              onClick={() => {
+                setError('');
+                setLoading(true);
+                refreshAll();
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        </div>
       )}
       {success && (
         <ErrorMessage
           variant="success"
-          title="Calendar updated"
+          title="Planner updated"
           message={success}
           onDismiss={() => setSuccess('')}
         />
       )}
 
-      <Card padding="sm">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="w-56">
-            <Input
-              id="calendar-month-filter"
-              type="month"
-              label="Filter by Month"
-              value={monthFilter}
-              onChange={(e) => {
-                const next = e.target.value;
-                setMonthFilter(next);
-                loadCalendar(next);
-              }}
-            />
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setMonthFilter('');
-              loadCalendar('');
-            }}
-          >
-            Show All Dates
-          </Button>
-        </div>
-      </Card>
-
-      {loading ? (
-        <Loader mode="section" message="Loading scheduled outfits..." />
-      ) : events.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={<CalendarDays size={24} />}
-            title="No outfits scheduled for this period"
-            description="Schedule a recommended outfit or combine garments from your Digital Closet."
-            primaryAction={{
-              label: 'Schedule First Event',
-              onClick: openScheduleModal,
-              icon: <Plus size={15} />,
-            }}
-          />
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {events.map((ev) => (
-            <Card key={ev.id} className="flex flex-col justify-between gap-3">
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.04em] text-[var(--color-primary)]">
-                      {ev.event_date}
-                    </p>
-                    <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-                      {ev.title}
-                    </h2>
-                  </div>
-                  {ev.occasion && <Badge variant="neutral">{ev.occasion}</Badge>}
-                </div>
-
-                {ev.outfit?.name && (
-                  <p className="text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
-                    Planned Outfit: {ev.outfit.name}
-                  </p>
-                )}
-
-                {ev.notes && (
-                  <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-                    {ev.notes}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-3">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openEditModal(ev)}
-                  leftIcon={<Pencil size={13} />}
-                >
-                  Edit
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => handleDeleteEvent(ev)}
-                  leftIcon={<Trash2 size={13} />}
-                >
-                  Delete
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Modal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingEvent ? 'Edit Scheduled Outfit' : 'Schedule Outfit Event'}
-        description="Assign an owned outfit or compose one from closet items."
-        size="md"
-      >
-        <form onSubmit={handleSaveEvent} className="space-y-4">
-          <Input
-            id="event-title"
-            label="Event Title"
-            required
-            placeholder="e.g., Product Design Presentation"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              id="event-date"
-              type="date"
-              label="Event Date"
-              required
-              value={eventDate}
-              onChange={(e) => setEventDate(e.target.value)}
-            />
-            <Input
-              id="event-occasion"
-              label="Occasion"
-              placeholder="e.g., work, dinner"
-              value={occasion}
-              onChange={(e) => setOccasion(e.target.value)}
-            />
-          </div>
-
-          {!mockMode && closetItems.length > 0 && (
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={sourceMode === 'outfit' ? 'primary' : 'outline'}
-                onClick={() => setSourceMode('outfit')}
-              >
-                Use Existing Outfit
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={sourceMode === 'closet' ? 'primary' : 'outline'}
-                onClick={() => setSourceMode('closet')}
-              >
-                Pick Closet Pieces
-              </Button>
-            </div>
-          )}
-
-          {sourceMode === 'outfit' || mockMode ? (
-            <div>
-              <label
-                htmlFor="event-outfit-select"
-                className="mb-1.5 block text-[length:var(--text-small)] font-medium"
-              >
-                Outfit
-              </label>
-              <select
-                id="event-outfit-select"
-                value={selectedOutfitId}
-                onChange={(e) => setSelectedOutfitId(e.target.value)}
-                className="h-10 w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[length:var(--text-small)]"
-              >
-                <option value="">Select an owned outfit...</option>
-                {outfits.map((outfit) => (
-                  <option key={outfit.id} value={String(outfit.id)}>
-                    {outfit.name}
-                    {outfit.occasion ? ` (${outfit.occasion})` : ''}
-                  </option>
-                ))}
-              </select>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        {/* Month grid */}
+        <div className="min-w-0">
+          {loading && monthEvents.length === 0 ? (
+            <div aria-busy="true" aria-label="Loading calendar">
+              <Skeleton height="380px" />
             </div>
           ) : (
-            <div className="space-y-1.5">
-              <p className="text-[length:var(--text-small)] font-medium">
-                Select Closet Pieces ({selectedClothingIds.length} chosen)
-              </p>
-              <div className="grid max-h-40 gap-2 overflow-y-auto rounded-[var(--radius-input)] border border-[var(--color-border)] p-2.5 sm:grid-cols-2">
-                {closetItems.map((item) => (
-                  <label
-                    key={item.id}
-                    className="flex cursor-pointer items-center gap-2 text-[length:var(--text-small)]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedClothingIds.includes(item.id)}
-                      onChange={() => toggleClothingItem(item.id)}
-                      className="h-4 w-4 accent-[var(--color-primary)]"
-                    />
-                    <span className="truncate">{item.name}</span>
-                  </label>
+            <CalendarView
+              year={view.year}
+              month={view.month}
+              eventsByDate={eventsByDate}
+              outfitsById={outfitsById}
+              selectedDate={selectedDate}
+              today={today}
+              loading={loading}
+              onSelectDate={handleSelectDate}
+              onPrevMonth={() => handleStep(-1)}
+              onNextMonth={() => handleStep(1)}
+            />
+          )}
+        </div>
+
+        {/* Agenda + upcoming */}
+        <div className="min-w-0 space-y-4">
+          <section aria-label="Selected day agenda" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)] truncate">
+                  {formatLongDate(selectedDate)}
+                </h2>
+                <p className="text-[12px] text-[var(--color-text-secondary)]">
+                  {dayEvents.length} planned {dayEvents.length === 1 ? 'outfit' : 'outfits'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                leftIcon={<CalendarPlus size={14} />}
+                onClick={() => openPlanModal(selectedDate)}
+              >
+                Add
+              </Button>
+            </div>
+
+            {dayEvents.length > 0 ? (
+              <div className="space-y-2.5">
+                {dayEvents.map((ev) => (
+                  <EventCard
+                    key={ev.id}
+                    event={ev}
+                    outfit={outfitsById[ev.outfit_id] || null}
+                    isBusy={Boolean(busyEventIds[ev.id])}
+                    onView={setPreviewEvent}
+                    onEdit={openEditModal}
+                    onDelete={handleDelete}
+                  />
                 ))}
               </div>
+            ) : !hasAnyPlanned && !loading ? (
+              <EmptyState
+                icon={<CalendarDays size={22} />}
+                title="Your style calendar is waiting."
+                description="Save an outfit you love and plan when to wear it."
+                primaryAction={{
+                  label: 'Browse Outfit Recommendations',
+                  onClick: () => navigate(ROUTES.RECOMMENDATIONS),
+                }}
+                secondaryAction={{
+                  label: 'Plan an Outfit',
+                  onClick: () => openPlanModal(selectedDate),
+                }}
+                className="!px-4 !py-6"
+              />
+            ) : (
+              <div className="rounded-[var(--radius-card)] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 py-5 text-center">
+                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                  Nothing planned for this day yet.
+                </p>
+                {outfits.length === 0 && !loading && (
+                  <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">
+                    No saved outfits yet —{' '}
+                    <Link to={ROUTES.RECOMMENDATIONS} className="font-semibold text-[var(--color-primary)]">
+                      generate some
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Upcoming looks" className="space-y-2">
+            <h2 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)]">
+              Upcoming looks
+            </h2>
+            {upcoming.length === 0 ? (
+              <p className="text-[12px] text-[var(--color-text-secondary)]">
+                No outfits planned in the next 30 days.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {upcoming.slice(0, 5).map((ev) => {
+                  const pieces = outfitsById[ev.outfit_id]?.items || [];
+                  return (
+                    <li key={ev.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDate(ev.event_date)}
+                        className="flex w-full min-w-0 items-center gap-2.5 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 text-left hover:bg-[var(--color-accent-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                      >
+                        {pieces[0] ? (
+                          <GarmentThumb piece={pieces[0]} className="h-10 w-10" />
+                        ) : (
+                          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[#DCE4D3] text-[#55694C]">
+                            <CalendarDays size={16} aria-hidden="true" />
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[length:var(--text-small)] font-semibold text-[var(--color-text-primary)]">
+                            {ev.title}
+                          </span>
+                          <span className="block truncate text-[11px] text-[var(--color-text-secondary)]">
+                            {formatShortDate(ev.event_date)}
+                            {ev.occasion ? ` · ${formatLabel(ev.occasion)}` : ''}
+                          </span>
+                        </span>
+                        <ChevronRight size={15} className="shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <ScheduleOutfit
+        isOpen={modalOpen}
+        event={editingEvent}
+        defaultDate={modalDate}
+        outfits={outfits}
+        closetItems={closetItems}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleSubmit}
+        submitting={saving}
+        errorMessage={modalError}
+      />
+
+      <Modal
+        isOpen={Boolean(previewEvent)}
+        onClose={() => setPreviewEvent(null)}
+        title={previewEvent?.outfit?.name || previewEvent?.title || 'Planned outfit'}
+        description={previewEvent ? formatLongDate(previewEvent.event_date) : ''}
+        size="md"
+      >
+        {previewEvent && (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {previewEvent.occasion && (
+                <Badge variant="neutral" size="sm">
+                  {formatLabel(previewEvent.occasion)}
+                </Badge>
+              )}
+              {previewEvent.outfit?.is_saved && (
+                <Badge variant="primary" size="sm">
+                  Saved outfit
+                </Badge>
+              )}
             </div>
-          )}
 
-          <div>
-            <label
-              htmlFor="event-notes"
-              className="mb-1.5 block text-[length:var(--text-small)] font-medium"
-            >
-              Notes
-            </label>
-            <textarea
-              id="event-notes"
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Weather reminders, shoes, accessories..."
-              className="w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)]"
-            />
-          </div>
+            {previewOutfit?.items?.length > 0 ? (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {previewOutfit.items.map((piece) => (
+                  <div key={piece.id} className="min-w-0 space-y-1">
+                    <GarmentThumb piece={piece} className="aspect-square h-auto w-full" />
+                    <p className="truncate text-[11px] font-medium text-[var(--color-text-primary)]">
+                      {piece.name}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                Garment details are not available for this outfit.
+              </p>
+            )}
 
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={saving}>
-              {editingEvent ? 'Save Changes' : 'Schedule Event'}
-            </Button>
+            {previewOutfit?.explanation && (
+              <p className="rounded-[var(--radius-sm)] border border-[#C9CFC0] bg-[#DCE4D3]/50 p-3 text-[length:var(--text-small)] text-[var(--color-text-primary)]">
+                {previewOutfit.explanation}
+              </p>
+            )}
+
+            {previewEvent.notes && (
+              <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                Notes: {previewEvent.notes}
+              </p>
+            )}
+
+            <div className="flex justify-end border-t border-[var(--color-border)] pt-3">
+              <Link
+                to={ROUTES.RECOMMENDATIONS}
+                className="inline-flex min-h-[40px] items-center gap-1 text-[length:var(--text-small)] font-semibold text-[var(--color-primary)] no-underline hover:underline"
+              >
+                Open Outfit Recommendations
+              </Link>
+            </div>
           </div>
-        </form>
+        )}
       </Modal>
     </div>
   );
+}
+
+function OutfitCalendar() {
+  const { user } = useAuth();
+  const userKey = user?.id ?? user?.email ?? 'anonymous';
+  return <OutfitCalendarContent key={userKey} />;
 }
 
 export default OutfitCalendar;

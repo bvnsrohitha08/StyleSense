@@ -313,13 +313,17 @@ export async function analyzeClosetItemImage(itemId, payload) {
     );
   }
   try {
-    const response = await apiClient.post(`/closet/${itemId}/analyze`, {
-      prompt:
-        payload?.prompt ||
-        'Describe the garment category, colors, fabric texture, and styling details concisely.',
-      image_url: payload?.image_url || null,
-      save_description: Boolean(payload?.save_description),
-    });
+    const response = await apiClient.post(
+      `/closet/${itemId}/analyze`,
+      {
+        prompt:
+          payload?.prompt ||
+          'Describe the garment category, colors, fabric texture, and styling details concisely.',
+        image_url: payload?.image_url || null,
+        save_description: Boolean(payload?.save_description),
+      },
+      { timeout: 95000 }
+    );
     return response.data;
   } catch (error) {
     throw new Error(extractApiError(error, 'Failed to analyze garment image.'), {

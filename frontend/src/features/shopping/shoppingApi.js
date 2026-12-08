@@ -1,4 +1,29 @@
 import { apiClient, extractApiError, isMockApiMode } from '../../services/api.js';
+import { formatCurrencyValue, listBrands } from '../preferences/preferencesApi.js';
+
+export const PRODUCT_CATEGORIES = [
+  { value: '', label: 'All categories' },
+  { value: 'top', label: 'Tops & Shirts' },
+  { value: 'bottom', label: 'Bottoms & Trousers' },
+  { value: 'outerwear', label: 'Outerwear & Blazers' },
+  { value: 'footwear', label: 'Footwear' },
+  { value: 'ethnic', label: 'Ethnic & Kurtas' },
+  { value: 'activewear', label: 'Activewear' },
+  { value: 'accessory', label: 'Accessories & Bags' },
+];
+
+export const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Best Profile Match' },
+  { value: 'name_asc', label: 'Name (A–Z)' },
+  { value: 'price_asc', label: 'Price: Low to High' },
+  { value: 'price_desc', label: 'Price: High to Low' },
+];
+
+export const WISHLIST_STATUS_FILTERS = [
+  { value: '', label: 'All saved' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'purchased', label: 'Purchased' },
+];
 
 function normalizeCollection(data) {
   if (Array.isArray(data)) {
@@ -13,19 +38,166 @@ function normalizeCollection(data) {
   };
 }
 
+export function isSafeExternalUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function formatProductPrice(price, currency = 'INR') {
+  if (price === null || price === undefined || Number.isNaN(Number(price))) {
+    return 'Price not listed';
+  }
+  return formatCurrencyValue(price, currency);
+}
+
+export function formatCategoryLabel(category) {
+  if (typeof category !== 'string' || !category.trim()) return 'Apparel';
+  return category
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function normalizeCategoryBucket(category) {
+  const clean = typeof category === 'string' ? category.trim().toLowerCase() : '';
+  if (!clean) return '';
+  if (['tops', 'shirt', 'shirts', 'tshirt', 'blouse'].includes(clean)) return 'top';
+  if (['bottoms', 'pants', 'trousers', 'jeans', 'skirt'].includes(clean)) return 'bottom';
+  if (['accessories', 'bag', 'bags', 'scarf'].includes(clean)) return 'accessory';
+  if (['shoes', 'sneakers', 'loafers'].includes(clean)) return 'footwear';
+  return clean;
+}
+
+export function buildClosetCategoryCounts(closetItems = []) {
+  const counts = {
+    top: 0,
+    bottom: 0,
+    outerwear: 0,
+    footwear: 0,
+    ethnic: 0,
+    activewear: 0,
+    accessory: 0,
+  };
+  for (const item of closetItems) {
+    const bucket = normalizeCategoryBucket(item?.category);
+    if (bucket) {
+      counts[bucket] = (counts[bucket] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+export function evaluateProductPersonalization(
+  product,
+  {
+    preferredBrandIds = new Set(),
+    budgetMinPaise = null,
+    budgetMaxPaise = null,
+    preferredColors = [],
+    closetCategoryCounts = null,
+  } = {}
+) {
+  const reasons = [];
+  let score = 0;
+
+  if (product?.brand_id && preferredBrandIds.has(Number(product.brand_id))) {
+    reasons.push('Preferred brand');
+    score += 3;
+  }
+
+  if (
+    typeof product?.price === 'number' &&
+    typeof budgetMaxPaise === 'number' &&
+    budgetMaxPaise > 0 &&
+    product.price <= budgetMaxPaise &&
+    (budgetMinPaise === null || product.price >= budgetMinPaise)
+  ) {
+    reasons.push('Within your budget');
+    score += 2;
+  }
+
+  const bucket = normalizeCategoryBucket(product?.category);
+  if (
+    closetCategoryCounts &&
+    bucket &&
+    closetCategoryCounts[bucket] === 0
+  ) {
+    reasons.push(`0 ${bucket} pieces in closet`);
+    score += 2;
+  }
+
+  const searchable = `${product?.name || ''} ${product?.description || ''}`.toLowerCase();
+  const matchedColor = preferredColors.find((color) => {
+    const c = String(color || '').trim().toLowerCase();
+    return c && new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(searchable);
+  });
+  if (matchedColor) {
+    reasons.push(`Matches ${matchedColor} palette`);
+    score += 1;
+  }
+
+  return {
+    isAligned: score > 0,
+    score,
+    reasons,
+  };
+}
+
 export async function listCatalogProducts(filters = {}) {
   try {
-    const cleanParams = Object.fromEntries(
-      Object.entries(filters).filter(
-        ([, val]) => val !== '' && val !== null && val !== undefined
-      )
-    );
+    const cleanParams = {};
+    if (typeof filters.search === 'string' && filters.search.trim()) {
+      cleanParams.search = filters.search.trim().slice(0, 200);
+    }
+    if (typeof filters.category === 'string' && filters.category.trim()) {
+      cleanParams.category = filters.category.trim().slice(0, 100);
+    }
+    if (filters.brand_id !== '' && filters.brand_id !== null && filters.brand_id !== undefined) {
+      const parsedBrand = Number(filters.brand_id);
+      if (Number.isInteger(parsedBrand) && parsedBrand >= 1) {
+        cleanParams.brand_id = parsedBrand;
+      }
+    }
+    const hasMin =
+      filters.min_price !== '' && filters.min_price !== null && filters.min_price !== undefined;
+    const hasMax =
+      filters.max_price !== '' && filters.max_price !== null && filters.max_price !== undefined;
+    if (hasMin) cleanParams.min_price = Number(filters.min_price);
+    if (hasMax) cleanParams.max_price = Number(filters.max_price);
+    // Backend requires explicit currency whenever min_price or max_price is supplied
+    if (hasMin || hasMax) {
+      cleanParams.currency = (filters.currency || 'INR').toUpperCase();
+    } else if (filters.currency) {
+      cleanParams.currency = String(filters.currency).toUpperCase();
+    }
+    if (typeof filters.include_demo === 'boolean') {
+      cleanParams.include_demo = filters.include_demo;
+    }
+    cleanParams.limit = Math.min(100, Math.max(1, Number(filters.limit || 50)));
+    if (typeof filters.offset === 'number' && filters.offset >= 0) {
+      cleanParams.offset = filters.offset;
+    }
+
     const response = await apiClient.get('/products', { params: cleanParams });
     return normalizeCollection(response.data);
   } catch (error) {
     throw new Error(extractApiError(error, 'Failed to load shopping catalog.'), {
       cause: error,
     });
+  }
+}
+
+export async function listCatalogBrands() {
+  try {
+    const res = await listBrands({ limit: 100 });
+    return Array.isArray(res?.items) ? res.items : [];
+  } catch {
+    return [];
   }
 }
 
@@ -49,12 +221,13 @@ export async function listWishlistItems(params = {}) {
 export async function addToWishlist({ product_id, notes = null, status = 'pending' }) {
   try {
     const path = isMockApiMode() ? '/wishlist' : '/shopping';
-    const payload = {
+    const cleanNotes =
+      typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 2000) : null;
+    const response = await apiClient.post(path, {
       product_id: Number(product_id),
-      notes: notes || null,
-      status,
-    };
-    const response = await apiClient.post(path, payload);
+      notes: cleanNotes,
+      status: status === 'purchased' ? 'purchased' : 'pending',
+    });
     return response.data;
   } catch (error) {
     throw new Error(extractApiError(error, 'Failed to add product to wishlist.'), {
