@@ -17,17 +17,22 @@ from app.config import BACKEND_DIR, Settings, get_settings
 from app.database import create_db_engine, create_session_factory
 from app.dependencies import get_db
 from app.main import create_app
+from app.modules.auth import auth_service
 from app.modules.auth.auth_service import create_access_token, hash_password
 from app.modules.auth.repository import create_user
 from app.services import image_storage_service
 from app.services.database_service import transaction_scope
 
+_TEST_JWT_SECRET = "test-jwt-secret-key-at-least-32-chars"
 _VALID_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 _VALID_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 _VALID_WEBP = b"RIFF\x24\x00\x00\x00WEBP" + b"\x00" * 24
 
 
-def _build_test_client(tmp_path: Path) -> tuple[TestClient, dict[str, str]]:
+def _build_test_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[TestClient, object, Any, dict[str, str]]:
     db_file = tmp_path / "closet_storage_test.db"
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_file.as_posix()}")
@@ -58,13 +63,14 @@ def _build_test_client(tmp_path: Path) -> tuple[TestClient, dict[str, str]]:
     test_settings = Settings(
         _env_file=None,
         APP_ENV="test",
-        JWT_SECRET_KEY="test-jwt-secret-key-at-least-32-chars",
+        JWT_SECRET_KEY=_TEST_JWT_SECRET,
         DATABASE_URL=f"sqlite:///{db_file.as_posix()}",
         CORS_ORIGINS="http://127.0.0.1:5173",
         CLOUDINARY_CLOUD_NAME="demo_cloud",
         CLOUDINARY_API_KEY="demo_key",
         CLOUDINARY_API_SECRET="demo_secret",
     )
+    monkeypatch.setattr(auth_service.settings, "jwt_secret_key", _TEST_JWT_SECRET)
 
     app = create_app(test_settings)
 
@@ -77,13 +83,16 @@ def _build_test_client(tmp_path: Path) -> tuple[TestClient, dict[str, str]]:
 
     app.dependency_overrides[get_db] = _override_db
 
+    alice_token, _ = create_access_token(alice_id)
+    bob_token, _ = create_access_token(bob_id)
+
     tokens = {
-        "alice": create_access_token(alice_id),
-        "bob": create_access_token(bob_id),
+        "alice": alice_token,
+        "bob": bob_token,
         "alice_id": str(alice_id),
         "bob_id": str(bob_id),
     }
-    return TestClient(app), tokens
+    return TestClient(app), app, engine, tokens
 
 
 def test_closet_image_lifecycle_with_authenticated_cloudinary(
@@ -140,11 +149,12 @@ def test_closet_image_lifecycle_with_authenticated_cloudinary(
     monkeypatch.setattr(image_storage_service.cloudinary.uploader, "destroy", _mock_destroy)
     monkeypatch.setattr(image_storage_service.httpx, "get", _mock_httpx_get)
 
-    client, tokens = _build_test_client(tmp_path)
+    client, app, engine, tokens = _build_test_client(tmp_path, monkeypatch)
     alice_headers = {"Authorization": f"Bearer {tokens['alice']}"}
     bob_headers = {"Authorization": f"Bearer {tokens['bob']}"}
 
-    with client:
+    try:
+      with client:
         # 1. Create garment without image
         create_res = client.post(
             "/api/v1/closet",
@@ -221,6 +231,9 @@ def test_closet_image_lifecycle_with_authenticated_cloudinary(
         assert client.delete(f"/api/v1/closet/{item_id}", headers=alice_headers).status_code == 200
         assert len(destroyed_ids) == 3
         assert len(stored_objects) == 0
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
 
 
 def test_closet_image_errors_and_db_failure_cleanup(
@@ -228,7 +241,7 @@ def test_closet_image_errors_and_db_failure_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify missing credentials -> 503, provider errors -> 502, and DB failure rollback cleanup."""
-    client, tokens = _build_test_client(tmp_path)
+    client, app, engine, tokens = _build_test_client(tmp_path, monkeypatch)
     alice_headers = {"Authorization": f"Bearer {tokens['alice']}"}
 
     # Missing credentials returns 503 image_storage_not_configured
@@ -241,7 +254,8 @@ def test_closet_image_errors_and_db_failure_cleanup(
     monkeypatch.delenv("CLOUDINARY_API_KEY", raising=False)
     monkeypatch.delenv("CLOUDINARY_API_SECRET", raising=False)
 
-    with client:
+    try:
+      with client:
         item = client.post(
             "/api/v1/closet",
             headers=alice_headers,
@@ -304,6 +318,9 @@ def test_closet_image_errors_and_db_failure_cleanup(
         )
         assert res_502.status_code == 502
         assert client.get(f"/api/v1/closet/{item['id']}", headers=alice_headers).json()["image_url"] is None
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
 
     # Untrusted external URLs are never deleted by delete_managed_clothing_image
     assert image_storage_service.parse_managed_cloudinary_ref("https://example.com/a.jpg") is None
