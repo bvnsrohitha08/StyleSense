@@ -24,6 +24,7 @@ from app.api.shopping_recommendation import router as shopping_router
 from app.llm.groq_client import AIConfigurationError
 from app.schemas.shopping import (
     ShoppingCandidateInput,
+    ShoppingDiscoveryRequest,
     ShoppingRecommendationRequest,
 )
 from app.services import shopping_service
@@ -207,3 +208,123 @@ class ShoppingRecommendationUnitTests(unittest.TestCase):
                 )
             self.assertEqual(ok.status_code, 200)
             self.assertEqual(ok.json()["recommendations"][0]["product_id"], 102)
+
+
+class ShoppingDiscoveryUnitTests(unittest.TestCase):
+    def _sample_discovery_request(self, *, budget_min=None, budget_max=None) -> ShoppingDiscoveryRequest:
+        return ShoppingDiscoveryRequest(
+            category="bottom",
+            occasion="Work",
+            color="Navy",
+            aesthetic="Minimalist",
+            search_description="breathable cotton trousers",
+            platform="all",
+            wardrobe_items=[
+                {"item_id": 10, "name": "White Linen Shirt", "category": "top", "color": "white", "fabric": "linen", "tags": []},
+            ],
+            style_preferences=["Minimalist"],
+            preferred_brands=["Levi's"],
+            preferred_colors=["Navy"],
+            preferred_fabrics=["cotton"],
+            comfort_constraints=["preferred fit: regular"],
+            budget_min=budget_min,
+            budget_max=budget_max,
+            budget_currency="INR",
+            max_suggestions=4,
+        )
+
+    def test_discovery_rejects_url_or_domain_in_ai_output(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return []
+
+        bad_url_payload = json.dumps({
+            "suggestions": [
+                {
+                    "title": "Navy Chinos",
+                    "category": "bottom",
+                    "recommended_colors": ["Navy"],
+                    "aesthetics": ["Minimalist"],
+                    "occasions": ["Work"],
+                    "styling_explanation": "Sharp workwear bottoms.",
+                    "wardrobe_gap_explanation": "Fills bottom gap.",
+                    "suggested_budget_min": None,
+                    "suggested_budget_max": None,
+                    "suggested_currency": "INR",
+                    "search_keywords": "https://www.amazon.in/dp/B0123456",
+                }
+            ]
+        })
+        with (
+            patch.object(shopping_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(shopping_service, "generate_text", return_value=bad_url_payload),
+        ):
+            with self.assertRaises(ShoppingRecommendationError):
+                shopping_service.discover_shopping_concepts(self._sample_discovery_request())
+
+    def test_discovery_strips_unrequested_budget_and_serves_http_endpoint(self) -> None:
+        class FakeRAG:
+            def retrieve(self, query: str):
+                return [{"title": "Smart Casual", "text": "Pair navy trousers with white shirts.", "source": "kb", "chunk_index": 0, "score": 0.9}]
+
+        model_out = json.dumps({
+            "suggestions": [
+                {
+                    "title": "Navy Tailored Cotton Chinos",
+                    "category": "bottom",
+                    "recommended_colors": ["Navy"],
+                    "aesthetics": ["Minimalist"],
+                    "occasions": ["Work"],
+                    "styling_explanation": "Balances your white linen shirt for work.",
+                    "wardrobe_gap_explanation": "Adds tailored bottomwear.",
+                    "suggested_budget_min": 200000,
+                    "suggested_budget_max": 450000,
+                    "suggested_currency": "INR",
+                    "search_keywords": "navy tailored cotton chinos",
+                },
+                {
+                    "title": "Beige Linen Drawstring Trousers",
+                    "category": "bottom",
+                    "recommended_colors": ["Beige"],
+                    "aesthetics": ["Minimalist"],
+                    "occasions": ["Weekend"],
+                    "styling_explanation": "Breathable summer alternative.",
+                    "wardrobe_gap_explanation": None,
+                    "suggested_budget_min": 180000,
+                    "suggested_budget_max": 350000,
+                    "suggested_currency": "INR",
+                    "search_keywords": "beige linen trousers",
+                },
+            ]
+        })
+        with (
+            patch.object(shopping_service, "get_rag_pipeline", return_value=FakeRAG()),
+            patch.object(shopping_service, "generate_text", return_value=model_out),
+        ):
+            res = shopping_service.discover_shopping_concepts(
+                self._sample_discovery_request(budget_min=None, budget_max=None)
+            )
+        self.assertEqual(len(res.suggestions), 2)
+        self.assertIsNone(res.suggestions[0].suggested_budget_min)
+        self.assertIsNone(res.suggestions[0].suggested_budget_max)
+
+        test_app = FastAPI()
+        test_app.state.record_provider_metrics = lambda *args, **kwargs: None
+        test_app.include_router(shopping_router)
+        client = TestClient(test_app)
+        req_payload = self._sample_discovery_request(budget_min=150000, budget_max=400000).model_dump()
+
+        with patch("app.security.service_auth.AI_SERVICE_SECRET", "test-ai-secret-value"):
+            unauth = client.post("/shopping/discover", json=req_payload)
+            self.assertEqual(unauth.status_code, 401)
+            with (
+                patch.object(shopping_service, "get_rag_pipeline", return_value=FakeRAG()),
+                patch.object(shopping_service, "generate_text", return_value=model_out),
+            ):
+                ok = client.post(
+                    "/shopping/discover",
+                    headers={"X-AI-Service-Secret": "test-ai-secret-value"},
+                    json=req_payload,
+                )
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.json()["suggestions"][0]["suggested_budget_min"], 200000)

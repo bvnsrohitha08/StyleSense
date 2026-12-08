@@ -118,6 +118,32 @@ class AIShoppingRecommendationsResult:
     sources: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class ShoppingDiscoveryConceptResult:
+    """Validated single multi-store discovery concept from POST /shopping/discover."""
+
+    title: str
+    category: str
+    recommended_colors: list[str]
+    aesthetics: list[str]
+    occasions: list[str]
+    styling_explanation: str
+    wardrobe_gap_explanation: str | None
+    suggested_budget_min: int | None
+    suggested_budget_max: int | None
+    suggested_currency: str
+    search_keywords: str
+
+
+@dataclass(frozen=True, slots=True)
+class AIShoppingDiscoveryResult:
+    """Validated shopping discovery envelope from POST /shopping/discover."""
+
+    suggestions: list[ShoppingDiscoveryConceptResult]
+    model: str
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+
 class AIServiceClientProtocol(Protocol):
     """Contract for communicating with the standalone StyleSense AI service."""
 
@@ -171,6 +197,28 @@ class AIServiceClientProtocol(Protocol):
         verified_context: dict[str, Any],
         max_recommendations: int = 6,
     ) -> AIShoppingRecommendationsResult: ...
+
+    def discover_shopping(
+        self,
+        *,
+        category: str | None,
+        occasion: str | None,
+        color: str | None,
+        aesthetic: str | None,
+        search_description: str | None,
+        platform: str,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_min: int | None,
+        budget_max: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_suggestions: int = 5,
+    ) -> AIShoppingDiscoveryResult: ...
 
 
 def _bound_user_context(raw_context: dict[str, Any]) -> dict[str, Any]:
@@ -744,6 +792,134 @@ class StandaloneAIServiceClient:
             raise AIProviderInvocationError("AI shopping service returned malformed sources.")
         return AIShoppingRecommendationsResult(
             recommendations=recommendations,
+            model=model.strip(),
+            sources=list(raw_sources),
+        )
+
+    def discover_shopping(
+        self,
+        *,
+        category: str | None,
+        occasion: str | None,
+        color: str | None,
+        aesthetic: str | None,
+        search_description: str | None,
+        platform: str,
+        wardrobe_items: list[dict[str, Any]],
+        style_preferences: list[str],
+        preferred_brands: list[str],
+        preferred_colors: list[str],
+        preferred_fabrics: list[str],
+        comfort_constraints: list[str],
+        budget_min: int | None,
+        budget_max: int | None,
+        budget_currency: str,
+        verified_context: dict[str, Any],
+        max_suggestions: int = 5,
+    ) -> AIShoppingDiscoveryResult:
+        """Invoke POST /shopping/discover on the standalone AI service."""
+        bounded_count = min(max(int(max_suggestions), 4), 6)
+        clean_verified = dict(verified_context)
+        if len(str(clean_verified)) > MAX_AI_VERIFIED_CONTEXT_CHARS:
+            clean_verified = {}
+
+        payload: dict[str, Any] = {
+            "category": category.strip()[:80] if category and category.strip() else None,
+            "occasion": occasion.strip()[:100] if occasion and occasion.strip() else None,
+            "color": color.strip()[:60] if color and color.strip() else None,
+            "aesthetic": aesthetic.strip()[:100] if aesthetic and aesthetic.strip() else None,
+            "search_description": (
+                search_description.strip()[:250]
+                if search_description and search_description.strip()
+                else None
+            ),
+            "platform": platform if platform in {"all", "amazon_india", "myntra", "ajio"} else "all",
+            "wardrobe_items": list(wardrobe_items[:100]),
+            "style_preferences": [s.strip()[:100] for s in style_preferences if s and s.strip()][:20],
+            "preferred_brands": [b.strip()[:100] for b in preferred_brands if b and b.strip()][:20],
+            "preferred_colors": [c.strip()[:60] for c in preferred_colors if c and c.strip()][:20],
+            "preferred_fabrics": [f.strip()[:60] for f in preferred_fabrics if f and f.strip()][:20],
+            "comfort_constraints": [c.strip()[:160] for c in comfort_constraints if c and c.strip()][:20],
+            "budget_min": budget_min,
+            "budget_max": budget_max,
+            "budget_currency": (budget_currency or "INR").strip().upper()[:3] or "INR",
+            "verified_context": clean_verified,
+            "max_suggestions": bounded_count,
+        }
+
+        while len(payload["wardrobe_items"]) > 0 and len(str(payload)) > 34000:
+            payload["wardrobe_items"].pop()
+
+        body = self._post_json("/shopping/discover", payload)
+        model = body.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise AIProviderInvocationError("AI shopping discovery service returned a missing model.")
+        raw_suggestions = body.get("suggestions")
+        if not isinstance(raw_suggestions, list) or not raw_suggestions:
+            raise AIProviderInvocationError("AI shopping discovery service returned empty suggestions.")
+
+        parsed: list[ShoppingDiscoveryConceptResult] = []
+        for entry in raw_suggestions[:bounded_count]:
+            if not isinstance(entry, dict):
+                raise AIProviderInvocationError("AI shopping discovery suggestion must be a JSON object.")
+            title = entry.get("title")
+            cat = entry.get("category")
+            explanation = entry.get("styling_explanation")
+            keywords = entry.get("search_keywords")
+            if (
+                not isinstance(title, str)
+                or not title.strip()
+                or not isinstance(cat, str)
+                or not cat.strip()
+                or not isinstance(explanation, str)
+                or not explanation.strip()
+                or not isinstance(keywords, str)
+                or not keywords.strip()
+            ):
+                raise AIProviderInvocationError("AI shopping discovery suggestion missed required fields.")
+
+            b_min = entry.get("suggested_budget_min")
+            b_max = entry.get("suggested_budget_max")
+            parsed.append(
+                ShoppingDiscoveryConceptResult(
+                    title=title.strip()[:160],
+                    category=cat.strip()[:80],
+                    recommended_colors=[
+                        str(c).strip()[:50]
+                        for c in (entry.get("recommended_colors") or [])
+                        if isinstance(c, str) and c.strip()
+                    ][:5],
+                    aesthetics=[
+                        str(a).strip()[:60]
+                        for a in (entry.get("aesthetics") or [])
+                        if isinstance(a, str) and a.strip()
+                    ][:4],
+                    occasions=[
+                        str(o).strip()[:60]
+                        for o in (entry.get("occasions") or [])
+                        if isinstance(o, str) and o.strip()
+                    ][:4],
+                    styling_explanation=explanation.strip()[:600],
+                    wardrobe_gap_explanation=(
+                        str(entry["wardrobe_gap_explanation"]).strip()[:350]
+                        if isinstance(entry.get("wardrobe_gap_explanation"), str)
+                        and entry["wardrobe_gap_explanation"].strip()
+                        else None
+                    ),
+                    suggested_budget_min=b_min if isinstance(b_min, int) and not isinstance(b_min, bool) and b_min >= 0 else None,
+                    suggested_budget_max=b_max if isinstance(b_max, int) and not isinstance(b_max, bool) and b_max >= 0 else None,
+                    suggested_currency=str(entry.get("suggested_currency") or "INR").strip().upper()[:3] or "INR",
+                    search_keywords=keywords.strip()[:120],
+                )
+            )
+
+        raw_sources = body.get("sources")
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list) or any(not isinstance(s, dict) for s in raw_sources):
+            raise AIProviderInvocationError("AI shopping discovery service returned malformed sources.")
+        return AIShoppingDiscoveryResult(
+            suggestions=parsed,
             model=model.strip(),
             sources=list(raw_sources),
         )

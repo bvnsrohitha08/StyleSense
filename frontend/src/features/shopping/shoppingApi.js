@@ -12,6 +12,33 @@ export const PRODUCT_CATEGORIES = [
   { value: 'accessory', label: 'Accessories & Bags' },
 ];
 
+export const MERCHANT_PLATFORM_OPTIONS = [
+  { value: 'all', label: 'All Stores' },
+  { value: 'amazon_india', label: 'Amazon India' },
+  { value: 'myntra', label: 'Myntra' },
+  { value: 'ajio', label: 'AJIO' },
+];
+
+export const APPROVED_MERCHANT_DOMAINS = new Set([
+  'www.amazon.in',
+  'www.myntra.com',
+  'www.ajio.com',
+]);
+
+export function isApprovedMerchantUrl(rawUrl, expectedDomain = '') {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!APPROVED_MERCHANT_DOMAINS.has(host)) return false;
+    if (expectedDomain && host !== expectedDomain.toLowerCase()) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const AESTHETIC_FILTER_OPTIONS = [
   'Minimalist',
   'Classic',
@@ -353,6 +380,57 @@ export async function recommendShopping(payload = {}) {
   } catch (error) {
     throw new Error(
       extractApiError(error, 'Unable to load personalized shopping recommendations.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function discoverMultiStoreShopping(payload = {}) {
+  if (isMockApiMode()) {
+    return {
+      suggestions: [],
+      generation_mode: 'rule_based',
+      model: null,
+      fallback_reason: null,
+      sources: [],
+      wardrobe_gaps: [],
+      recommended_categories: [],
+      selected_platform: payload.platform || 'all',
+      supported_platforms: [],
+      message: 'Multi-store shopping discovery requires the live backend service.',
+    };
+  }
+  try {
+    const body = {
+      category: typeof payload.category === 'string' && payload.category.trim() ? payload.category.trim() : null,
+      occasion: typeof payload.occasion === 'string' && payload.occasion.trim() ? payload.occasion.trim() : null,
+      color: typeof payload.color === 'string' && payload.color.trim() ? payload.color.trim() : null,
+      aesthetic: typeof payload.aesthetic === 'string' && payload.aesthetic.trim() ? payload.aesthetic.trim() : null,
+      budget_min:
+        typeof payload.budget_min === 'number' && Number.isFinite(payload.budget_min)
+          ? Math.max(0, Math.round(payload.budget_min))
+          : null,
+      budget_max:
+        typeof payload.budget_max === 'number' && Number.isFinite(payload.budget_max)
+          ? Math.max(0, Math.round(payload.budget_max))
+          : null,
+      budget_currency: 'INR',
+      platform: ['all', 'amazon_india', 'myntra', 'ajio'].includes(payload.platform)
+        ? payload.platform
+        : 'all',
+      search_description:
+        typeof payload.search_description === 'string' && payload.search_description.trim()
+          ? payload.search_description.trim().slice(0, 250)
+          : null,
+      max_suggestions: Math.min(6, Math.max(4, Number(payload.max_suggestions || 5))),
+      use_ai: payload.use_ai !== false,
+      allow_fallback: payload.allow_fallback !== false,
+    };
+    const response = await apiClient.post('/shopping/discover', body, { timeout: 95000 });
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Unable to generate multi-store shopping suggestions.'),
       { cause: error }
     );
   }

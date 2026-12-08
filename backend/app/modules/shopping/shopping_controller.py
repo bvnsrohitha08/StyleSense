@@ -10,6 +10,7 @@ from app.modules.shopping.models import Product, WishlistItem
 from app.modules.shopping.shopping_service import (
     add_user_shopping_item,
     delete_user_shopping_item,
+    discover_shopping_for_user,
     get_user_shopping_item,
     list_user_shopping_items,
     recommend_shopping_for_user,
@@ -17,6 +18,11 @@ from app.modules.shopping.shopping_service import (
     update_user_shopping_item_status,
 )
 from app.modules.shopping.shopping_validation import (
+    MerchantLinkResponse,
+    MerchantProviderMetadataResponse,
+    ShoppingDiscoveryCardResponse,
+    ShoppingDiscoveryRequest,
+    ShoppingDiscoveryResponse,
     ShoppingItemCreateRequest,
     ShoppingItemResponse,
     ShoppingItemStatus,
@@ -177,5 +183,57 @@ def recommend_shopping_controller(
         fallback_reason=result.fallback_reason,
         sources=result.sources,
         wardrobe_gaps=result.wardrobe_gaps,
+        message=result.message,
+    )
+
+
+def discover_shopping_controller(
+    db: Session,
+    user_id: int,
+    payload: ShoppingDiscoveryRequest,
+) -> ShoppingDiscoveryResponse:
+    result = discover_shopping_for_user(db, user_id, payload)
+    return ShoppingDiscoveryResponse(
+        suggestions=[
+            ShoppingDiscoveryCardResponse(
+                suggestion_id=item.suggestion_id,
+                title=item.title,
+                category=item.category,
+                recommended_colors=item.recommended_colors,
+                aesthetics=item.aesthetics,
+                occasions=item.occasions,
+                styling_explanation=item.styling_explanation,
+                wardrobe_gap_explanation=item.wardrobe_gap_explanation,
+                suggested_budget_min=item.suggested_budget_min,
+                suggested_budget_max=item.suggested_budget_max,
+                suggested_currency=item.suggested_currency,
+                search_keywords=item.search_keywords,
+                suggestion_label=item.suggestion_label,
+                merchant_links=[
+                    MerchantLinkResponse(
+                        merchant_id=link.merchant_id,
+                        display_name=link.display_name,
+                        cta_label=link.cta_label,
+                        url=link.url,
+                        approved_domain=link.approved_domain,
+                        budget_applied=link.budget_applied,
+                        filter_instruction=link.filter_instruction,
+                    )
+                    for link in item.merchant_links
+                ],
+            )
+            for item in result.suggestions
+        ],
+        generation_mode=result.generation_mode,
+        model=result.model,
+        fallback_reason=result.fallback_reason,
+        sources=result.sources,
+        wardrobe_gaps=result.wardrobe_gaps,
+        recommended_categories=result.recommended_categories,
+        selected_platform=result.selected_platform,
+        supported_platforms=[
+            MerchantProviderMetadataResponse.model_validate(meta)
+            for meta in result.supported_platforms
+        ],
         message=result.message,
     )
