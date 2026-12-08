@@ -91,8 +91,11 @@ class ProductResponse(ORMResponseSchema):
 
     id: int
     brand_id: int | None = None
+    brand_name: str | None = None
     name: str
     category: str
+    color: str | None = None
+    aesthetic_tags: list[str] = Field(default_factory=list)
     description: str | None = None
     price: int | None = Field(default=None, ge=0, description="Minor currency units (e.g., paise)")
     currency: str

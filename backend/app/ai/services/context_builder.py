@@ -153,21 +153,29 @@ def get_shopping_candidates_for_ai(
     *,
     category: str | None = None,
     include_demo: bool = False,
+    verified_only: bool | None = None,
+    respect_budget: bool = True,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Retrieve active catalog products matching a user's budget and brand preferences.
 
     Kept strictly separate from owned wardrobe items. Fictional demonstration
-    products are excluded unless ``include_demo=True``.
+    and unverified products are excluded unless ``include_demo=True`` (or
+    ``verified_only=False`` is explicitly supplied).
     """
     bounded_limit, _ = normalize_pagination(limit, 0)
     pref = get_preferences(db, user_id)
     preferred_brands = list_user_brands(db, user_id)
     preferred_brand_ids = {b.id for b in preferred_brands}
 
-    min_price = pref.budget_min if pref is not None else None
-    max_price = pref.budget_max if pref is not None else None
-    currency = pref.currency if (pref is not None and (min_price is not None or max_price is not None)) else None
+    min_price = pref.budget_min if (respect_budget and pref is not None) else None
+    max_price = pref.budget_max if (respect_budget and pref is not None) else None
+    currency = (
+        pref.currency
+        if (respect_budget and pref is not None and (min_price is not None or max_price is not None))
+        else None
+    )
+    enforce_verified = (not include_demo) if verified_only is None else verified_only
 
     products = list_products(
         db,
@@ -177,6 +185,7 @@ def get_shopping_candidates_for_ai(
         currency=currency,
         active_only=True,
         exclude_demo=not include_demo,
+        verified_only=enforce_verified,
         limit=100,
         offset=0,
     )
@@ -193,12 +202,18 @@ def get_shopping_candidates_for_ai(
     candidates: list[dict[str, Any]] = []
     for product in products[:bounded_limit]:
         is_demo = _is_demo_product(product)
+        desc = (product.description or "").strip()
+        if len(desc) > 280:
+            desc = desc[:277].rstrip() + "..."
         candidates.append(
             {
                 "id": product.id,
                 "name": product.name,
                 "category": product.category,
                 "brand": product.brand.name if product.brand is not None else None,
+                "color": product.color,
+                "aesthetic_tags": list(product.aesthetic_tags or []),
+                "description": desc or None,
                 "price": product.price,
                 "currency": product.currency,
                 "product_url": product.product_url,

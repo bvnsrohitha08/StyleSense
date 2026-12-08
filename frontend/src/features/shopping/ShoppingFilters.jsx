@@ -1,21 +1,30 @@
 import { RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
-import { PRODUCT_CATEGORIES, SORT_OPTIONS } from './shoppingApi.js';
+import {
+  AESTHETIC_FILTER_OPTIONS,
+  PRODUCT_CATEGORIES,
+  SORT_OPTIONS,
+} from './shoppingApi.js';
 
 function ShoppingFilters({
   search = '',
   category = '',
   brandId = '',
+  color = '',
+  aesthetic = '',
   minPriceMajor = '',
   maxPriceMajor = '',
   sortBy = 'relevance',
   includeDemo = false,
+  showDemoToggle = !import.meta.env.PROD,
   brands = [],
   loading = false,
   onSearchChange,
   onCategoryChange,
   onBrandChange,
+  onColorChange,
+  onAestheticChange,
   onMinPriceChange,
   onMaxPriceChange,
   onSortChange,
@@ -37,21 +46,23 @@ function ShoppingFilters({
             <span>Catalog Discovery Filters</span>
           </div>
 
-          <label htmlFor="shopping-include-demo" className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[var(--color-text-secondary)]">
-            <input
-              id="shopping-include-demo"
-              name="includeDemo"
-              type="checkbox"
-              checked={includeDemo}
-              disabled={loading}
-              onChange={(e) => onToggleDemo?.(e.target.checked)}
-              className="h-4 w-4 rounded border-[var(--color-border-strong)] accent-[var(--color-primary)]"
-            />
-            <span>Include demonstration catalog</span>
-          </label>
+          {showDemoToggle && (
+            <label htmlFor="shopping-include-demo" className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[var(--color-text-secondary)]">
+              <input
+                id="shopping-include-demo"
+                name="includeDemo"
+                type="checkbox"
+                checked={includeDemo}
+                disabled={loading}
+                onChange={(e) => onToggleDemo?.(e.target.checked)}
+                className="h-4 w-4 rounded border-[var(--color-border-strong)] accent-[var(--color-primary)]"
+              />
+              <span>Include demonstration catalog</span>
+            </label>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
           <label className="block min-w-0 space-y-1 lg:col-span-2">
             <span className="text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
               Search products
@@ -114,6 +125,43 @@ function ShoppingFilters({
                 </option>
               ))}
             </select>
+          </label>
+
+          <label className="block min-w-0 space-y-1">
+            <span className="text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
+              Aesthetic
+            </span>
+            <select
+              id="shopping-aesthetic"
+              name="aesthetic"
+              value={aesthetic}
+              disabled={loading}
+              onChange={(e) => onAestheticChange?.(e.target.value)}
+              className="min-h-[44px] w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-3 py-2 text-[length:var(--text-small)] text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            >
+              <option value="">All aesthetics</option>
+              {AESTHETIC_FILTER_OPTIONS.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block min-w-0 space-y-1">
+            <span className="text-[length:var(--text-small)] font-medium text-[var(--color-text-primary)]">
+              Color
+            </span>
+            <input
+              id="shopping-color"
+              name="color"
+              type="text"
+              value={color}
+              disabled={loading}
+              onChange={(e) => onColorChange?.(e.target.value)}
+              placeholder="e.g. Navy, Beige, Black"
+              className="min-h-[44px] w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-3 py-2 text-[length:var(--text-small)] text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+            />
           </label>
 
           <div className="grid grid-cols-2 gap-2">

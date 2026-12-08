@@ -34,10 +34,13 @@ import {
   listCatalogBrands,
   listCatalogProducts,
   listWishlistItems,
+  recommendShopping,
   removeFromWishlist,
   updateWishlistItem,
   updateWishlistStatus,
 } from './shoppingApi.js';
+
+const IS_PROD_BUILD = Boolean(import.meta.env.PROD);
 
 function ShoppingContent() {
   const [activeTab, setActiveTab] = useState('catalog');
@@ -56,10 +59,16 @@ function ShoppingContent() {
   const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [brandFilter, setBrandFilter] = useState('');
+  const [colorFilter, setColorFilter] = useState('');
+  const [aestheticFilter, setAestheticFilter] = useState('');
   const [minPriceMajor, setMinPriceMajor] = useState('');
   const [maxPriceMajor, setMaxPriceMajor] = useState('');
   const [sortBy, setSortBy] = useState('relevance');
   const [includeDemo, setIncludeDemo] = useState(false);
+
+  const [recLoading, setRecLoading] = useState(true);
+  const [recError, setRecError] = useState('');
+  const [recData, setRecData] = useState(null);
 
   const [wishlistStatusFilter, setWishlistStatusFilter] = useState('');
   const [wishlistCategoryFilter, setWishlistCategoryFilter] = useState('');
@@ -68,6 +77,27 @@ function ShoppingContent() {
   const [detailProduct, setDetailProduct] = useState(null);
 
   const fetchSeqRef = useRef(0);
+  const recInFlightRef = useRef(false);
+  const recInitRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  const fetchPersonalizedPicks = useCallback(async ({ force = false } = {}) => {
+    if (recInFlightRef.current) return;
+    if (!force && recInitRef.current) return;
+    recInitRef.current = true;
+    recInFlightRef.current = true;
+    setRecLoading(true);
+    setRecError('');
+    try {
+      const res = await recommendShopping({ max_recommendations: 6 });
+      setRecData(res);
+    } catch (err) {
+      setRecError(err.message || 'Could not load personalized recommendations.');
+    } finally {
+      recInFlightRef.current = false;
+      setRecLoading(false);
+    }
+  }, []);
 
   const fetchCatalogAndWishlist = useCallback(
     async (overrides = {}) => {
@@ -79,12 +109,18 @@ function ShoppingContent() {
       const nextCategory =
         overrides.category !== undefined ? overrides.category : categoryFilter;
       const nextBrand = overrides.brandId !== undefined ? overrides.brandId : brandFilter;
+      const nextColor = overrides.color !== undefined ? overrides.color : colorFilter;
+      const nextAesthetic =
+        overrides.aesthetic !== undefined ? overrides.aesthetic : aestheticFilter;
       const nextMinMajor =
         overrides.minPriceMajor !== undefined ? overrides.minPriceMajor : minPriceMajor;
       const nextMaxMajor =
         overrides.maxPriceMajor !== undefined ? overrides.maxPriceMajor : maxPriceMajor;
-      const nextIncludeDemo =
-        overrides.includeDemo !== undefined ? overrides.includeDemo : includeDemo;
+      const nextIncludeDemo = IS_PROD_BUILD
+        ? false
+        : overrides.includeDemo !== undefined
+          ? overrides.includeDemo
+          : includeDemo;
 
       try {
         const [catalogRes, wishlistRes] = await Promise.all([
@@ -92,6 +128,8 @@ function ShoppingContent() {
             search: nextSearch,
             category: nextCategory,
             brand_id: nextBrand || null,
+            color: nextColor,
+            aesthetic: nextAesthetic,
             min_price: toMinorUnits(nextMinMajor),
             max_price: toMinorUnits(nextMaxMajor),
             currency: 'INR',
@@ -119,12 +157,40 @@ function ShoppingContent() {
         }
       }
     },
-    [brandFilter, categoryFilter, includeDemo, maxPriceMajor, minPriceMajor, searchFilter]
+    [
+      aestheticFilter,
+      brandFilter,
+      categoryFilter,
+      colorFilter,
+      includeDemo,
+      maxPriceMajor,
+      minPriceMajor,
+      searchFilter,
+    ]
   );
 
   useEffect(() => {
     let active = true;
+    isMountedRef.current = true;
     const seq = ++fetchSeqRef.current;
+
+    if (!recInitRef.current && !recInFlightRef.current) {
+      recInitRef.current = true;
+      recInFlightRef.current = true;
+      recommendShopping({ max_recommendations: 6 })
+        .then((res) => {
+          if (isMountedRef.current) setRecData(res);
+        })
+        .catch((err) => {
+          if (isMountedRef.current) {
+            setRecError(err.message || 'Could not load personalized recommendations.');
+          }
+        })
+        .finally(() => {
+          recInFlightRef.current = false;
+          if (isMountedRef.current) setRecLoading(false);
+        });
+    }
 
     Promise.allSettled([
       listCatalogProducts({ include_demo: false, limit: 60 }),
@@ -163,6 +229,7 @@ function ShoppingContent() {
 
     return () => {
       active = false;
+      isMountedRef.current = false;
     };
   }, []);
 
@@ -202,6 +269,9 @@ function ShoppingContent() {
           : null,
       preferredColors: Array.isArray(styleDna?.preferredColors)
         ? styleDna.preferredColors
+        : [],
+      userAesthetics: Array.isArray(styleDna?.aesthetics)
+        ? styleDna.aesthetics.map((a) => a?.name || a).filter(Boolean)
         : [],
       closetCategoryCounts,
     }),
@@ -326,6 +396,8 @@ function ShoppingContent() {
     setSearchFilter('');
     setCategoryFilter('');
     setBrandFilter('');
+    setColorFilter('');
+    setAestheticFilter('');
     setMinPriceMajor('');
     setMaxPriceMajor('');
     setSortBy('relevance');
@@ -333,12 +405,15 @@ function ShoppingContent() {
       search: '',
       category: '',
       brandId: '',
+      color: '',
+      aesthetic: '',
       minPriceMajor: '',
       maxPriceMajor: '',
     });
   };
 
   const handleToggleDemo = (checked) => {
+    if (IS_PROD_BUILD) return;
     setIncludeDemo(checked);
     fetchCatalogAndWishlist({ includeDemo: checked });
   };
@@ -361,7 +436,13 @@ function ShoppingContent() {
   };
 
   const hasActiveFilter = Boolean(
-    searchFilter || categoryFilter || brandFilter || minPriceMajor || maxPriceMajor
+    searchFilter ||
+      categoryFilter ||
+      brandFilter ||
+      colorFilter ||
+      aestheticFilter ||
+      minPriceMajor ||
+      maxPriceMajor
   );
   const budgetLabel = formatBudgetRangeLabel(
     preferences?.budgetMinRupees,
@@ -517,19 +598,100 @@ function ShoppingContent() {
 
       {activeTab === 'catalog' && (
         <>
+          {/* Personalized AI + Wardrobe Picks */}
+          <section aria-label="Recommended for Your Wardrobe" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-heading text-[length:var(--text-h3)] text-[var(--color-text-primary)]">
+                    Recommended for Your Wardrobe
+                  </h2>
+                  {recData && (
+                    <Badge
+                      variant={recData.generation_mode === 'ai' ? 'primary' : 'neutral'}
+                      size="sm"
+                      icon={<Sparkles size={10} />}
+                    >
+                      {recData.generation_mode === 'ai' ? 'AI Curated' : 'Rule-Based Match'}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                  {recData?.generation_mode === 'rule_based_fallback'
+                    ? 'Matched using your saved Style DNA, budget, and closet gaps while AI stylist is temporarily busy.'
+                    : 'Ranked against your closet inventory, aesthetics, palette, and budget.'}
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={recLoading}
+                disabled={recLoading}
+                leftIcon={<RefreshCw size={13} />}
+                onClick={() => fetchPersonalizedPicks({ force: true })}
+              >
+                Refresh Picks
+              </Button>
+            </div>
+
+            {recLoading ? (
+              <div
+                className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
+                aria-busy="true"
+                aria-label="Loading personalized shopping picks"
+              >
+                {[1, 2, 3].map((slot) => (
+                  <Skeleton key={slot} variant="card" />
+                ))}
+              </div>
+            ) : recError ? (
+              <ErrorMessage
+                variant="info"
+                title="Personalized picks unavailable"
+                message={recError}
+                onDismiss={() => setRecError('')}
+              />
+            ) : Array.isArray(recData?.recommendations) && recData.recommendations.length > 0 ? (
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+                {recData.recommendations.slice(0, 6).map((entry) => (
+                  <ProductCard
+                    key={`rec-${entry.product.id}`}
+                    product={entry.product}
+                    brandName={
+                      entry.product.brand_name ||
+                      (entry.product.brand_id ? brandMap[entry.product.brand_id] : '')
+                    }
+                    recommendationMeta={entry}
+                    inWishlist={wishlistProductIds.has(entry.product.id)}
+                    isAdding={Boolean(busyProductIds[entry.product.id])}
+                    onAddToWishlist={handleAddToWishlist}
+                    onOpenDetail={setDetailProduct}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </section>
+
           <ShoppingFilters
             search={searchFilter}
             category={categoryFilter}
             brandId={brandFilter}
+            color={colorFilter}
+            aesthetic={aestheticFilter}
             minPriceMajor={minPriceMajor}
             maxPriceMajor={maxPriceMajor}
             sortBy={sortBy}
             includeDemo={includeDemo}
+            showDemoToggle={!IS_PROD_BUILD}
             brands={brands}
             loading={loading}
             onSearchChange={setSearchFilter}
             onCategoryChange={setCategoryFilter}
             onBrandChange={setBrandFilter}
+            onColorChange={setColorFilter}
+            onAestheticChange={setAestheticFilter}
             onMinPriceChange={setMinPriceMajor}
             onMaxPriceChange={setMaxPriceMajor}
             onSortChange={setSortBy}
@@ -538,11 +700,11 @@ function ShoppingContent() {
             onReset={handleResetFilters}
           />
 
-          {includeDemo && products.some((p) => p.is_demonstration) && (
+          {!IS_PROD_BUILD && includeDemo && products.some((p) => p.is_demonstration) && (
             <ErrorMessage
               variant="info"
               title="Demonstration catalog preview active"
-              message="Items labeled Demo Catalog come from development seed records (example.com) rather than verified live merchant stores. Wishlist actions still persist to your account."
+              message="Items labeled Demo Catalog come from development seed records (example.com) rather than merchant feed records. Wishlist actions still persist to your account."
             />
           )}
 
@@ -570,13 +732,21 @@ function ShoppingContent() {
             ) : (
               <EmptyState
                 icon={<ShoppingBag size={24} />}
-                title="No verified merchant listings available yet"
-                description="Verified external merchant inventory has not been imported into the catalog database yet. You can preview the 20 seeded demonstration catalog items in development mode to test filtering and wishlist saving."
-                primaryAction={{
-                  label: 'Preview Demonstration Catalog',
-                  icon: <Eye size={16} />,
-                  onClick: () => handleToggleDemo(true),
-                }}
+                title="No curated catalog listings available yet"
+                description={
+                  IS_PROD_BUILD
+                    ? 'Curated catalog inventory is temporarily unavailable. Check back shortly.'
+                    : 'Curated external merchant catalog feeds have not been imported yet. You can preview the seeded demonstration catalog items in development mode to test filtering and wishlist saving.'
+                }
+                primaryAction={
+                  IS_PROD_BUILD
+                    ? undefined
+                    : {
+                        label: 'Preview Demonstration Catalog',
+                        icon: <Eye size={16} />,
+                        onClick: () => handleToggleDemo(true),
+                      }
+                }
               />
             )
           ) : (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -45,16 +45,19 @@ def list_products(
     *,
     category: str | None = None,
     brand_id: int | None = None,
+    color: str | None = None,
+    aesthetic: str | None = None,
     search_query: str | None = None,
     min_price: int | None = None,
     max_price: int | None = None,
     currency: str | None = None,
     active_only: bool = True,
     exclude_demo: bool = False,
+    verified_only: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> list[Product]:
-    """List catalog products with optional category, brand, search, and price filters.
+    """List catalog products with optional category, brand, color, aesthetic, search, and price filters.
 
     Price filtering requires ``currency`` so prices across different currencies
     are never compared without explicit conversion.
@@ -69,10 +72,23 @@ def list_products(
             or_(Product.source.is_(None), Product.source != "demo_catalog"),
             ~Product.product_url.ilike("%example.com%"),
         )
+    if verified_only:
+        stmt = stmt.where(Product.last_verified_at.is_not(None))
     if category is not None and category.strip():
         stmt = stmt.where(Product.category.ilike(category.strip()))
     if brand_id is not None:
         stmt = stmt.where(Product.brand_id == brand_id)
+    if color is not None and color.strip():
+        color_pattern = f"%{escape_like(color.strip())}%"
+        stmt = stmt.where(Product.color.ilike(color_pattern, escape="\\"))
+    if aesthetic is not None and aesthetic.strip():
+        aesthetic_pattern = f'%"{escape_like(aesthetic.strip().lower())}"%'
+        stmt = stmt.where(
+            func.lower(cast(Product.aesthetic_tags, Text)).like(
+                aesthetic_pattern,
+                escape="\\",
+            )
+        )
     if search_query is not None and search_query.strip():
         pattern = f"%{escape_like(search_query.strip())}%"
         stmt = stmt.where(Product.name.ilike(pattern, escape="\\"))
@@ -115,6 +131,8 @@ def upsert_product(
     category: str,
     product_url: str,
     brand_id: int | None = None,
+    color: str | None = None,
+    aesthetic_tags: list[str] | None = None,
     description: str | None = None,
     price: int | None = None,
     currency: str = "INR",
@@ -137,6 +155,9 @@ def upsert_product(
     if not clean_name or not clean_category or not clean_url:
         raise InvalidDataError("Product name, category, and product_url are required.")
 
+    clean_color = color.strip() if color and color.strip() else None
+    clean_tags = [tag.strip() for tag in (aesthetic_tags or []) if isinstance(tag, str) and tag.strip()]
+
     clean_currency = validate_budget_and_currency(
         budget_min=price,
         budget_max=None,
@@ -151,6 +172,8 @@ def upsert_product(
             brand_id=brand_id,
             name=clean_name,
             category=clean_category,
+            color=clean_color,
+            aesthetic_tags=clean_tags,
             description=description,
             price=price,
             currency=clean_currency,
@@ -165,6 +188,8 @@ def upsert_product(
         product.brand_id = brand_id
         product.name = clean_name
         product.category = clean_category
+        product.color = clean_color
+        product.aesthetic_tags = clean_tags
         product.description = description
         product.price = price
         product.currency = clean_currency

@@ -12,6 +12,32 @@ export const PRODUCT_CATEGORIES = [
   { value: 'accessory', label: 'Accessories & Bags' },
 ];
 
+export const AESTHETIC_FILTER_OPTIONS = [
+  'Minimalist',
+  'Classic',
+  'Smart Casual',
+  'Casual',
+  'Old Money',
+  'Streetwear',
+  'Contemporary',
+  'Formal',
+  'Athleisure',
+  'Bohemian',
+  'Vintage',
+  'Y2K',
+];
+
+export function formatVerifiedDate(isoValue) {
+  if (!isoValue) return '';
+  const parsed = new Date(isoValue);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export const SORT_OPTIONS = [
   { value: 'relevance', label: 'Best Profile Match' },
   { value: 'name_asc', label: 'Name (A–Z)' },
@@ -99,6 +125,7 @@ export function evaluateProductPersonalization(
     budgetMinPaise = null,
     budgetMaxPaise = null,
     preferredColors = [],
+    userAesthetics = [],
     closetCategoryCounts = null,
   } = {}
 ) {
@@ -117,7 +144,7 @@ export function evaluateProductPersonalization(
     product.price <= budgetMaxPaise &&
     (budgetMinPaise === null || product.price >= budgetMinPaise)
   ) {
-    reasons.push('Within your budget');
+    reasons.push('Within budget');
     score += 2;
   }
 
@@ -127,17 +154,29 @@ export function evaluateProductPersonalization(
     bucket &&
     closetCategoryCounts[bucket] === 0
   ) {
-    reasons.push(`0 ${bucket} pieces in closet`);
+    const label = bucket.charAt(0).toUpperCase() + bucket.slice(1);
+    reasons.push(`Missing: ${label}`);
     score += 2;
   }
 
-  const searchable = `${product?.name || ''} ${product?.description || ''}`.toLowerCase();
+  const productAesthetics = Array.isArray(product?.aesthetic_tags)
+    ? product.aesthetic_tags.map((tag) => String(tag).trim().toLowerCase())
+    : [];
+  const matchedAesthetic = userAesthetics.find((name) =>
+    productAesthetics.includes(String(name || '').trim().toLowerCase())
+  );
+  if (matchedAesthetic) {
+    reasons.push(`${matchedAesthetic} fit`);
+    score += 2;
+  }
+
+  const searchable = `${product?.color || ''} ${product?.name || ''} ${product?.description || ''}`.toLowerCase();
   const matchedColor = preferredColors.find((color) => {
     const c = String(color || '').trim().toLowerCase();
     return c && new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(searchable);
   });
   if (matchedColor) {
-    reasons.push(`Matches ${matchedColor} palette`);
+    reasons.push(`Color: ${matchedColor}`);
     score += 1;
   }
 
@@ -156,6 +195,12 @@ export async function listCatalogProducts(filters = {}) {
     }
     if (typeof filters.category === 'string' && filters.category.trim()) {
       cleanParams.category = filters.category.trim().slice(0, 100);
+    }
+    if (typeof filters.color === 'string' && filters.color.trim()) {
+      cleanParams.color = filters.color.trim().slice(0, 60);
+    }
+    if (typeof filters.aesthetic === 'string' && filters.aesthetic.trim()) {
+      cleanParams.aesthetic = filters.aesthetic.trim().slice(0, 100);
     }
     if (filters.brand_id !== '' && filters.brand_id !== null && filters.brand_id !== undefined) {
       const parsedBrand = Number(filters.brand_id);
@@ -277,5 +322,38 @@ export async function removeFromWishlist(productId) {
     throw new Error(extractApiError(error, 'Failed to remove item from wishlist.'), {
       cause: error,
     });
+  }
+}
+
+export async function recommendShopping(payload = {}) {
+  if (isMockApiMode()) {
+    return {
+      recommendations: [],
+      generation_mode: 'rule_based',
+      model: null,
+      fallback_reason: null,
+      sources: [],
+      wardrobe_gaps: [],
+      message: 'Personalized shopping recommendations require live backend catalog data.',
+    };
+  }
+  try {
+    const response = await apiClient.post(
+      '/shopping/recommendations',
+      {
+        occasion: payload.occasion || null,
+        category: payload.category || null,
+        max_recommendations: Math.min(6, Math.max(1, Number(payload.max_recommendations || 6))),
+        use_ai: payload.use_ai !== false,
+        allow_fallback: payload.allow_fallback !== false,
+      },
+      { timeout: 95000 }
+    );
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Unable to load personalized shopping recommendations.'),
+      { cause: error }
+    );
   }
 }

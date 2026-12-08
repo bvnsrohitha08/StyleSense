@@ -6,12 +6,13 @@ from typing import Literal, cast
 
 from sqlalchemy.orm import Session
 
-from app.modules.shopping.models import WishlistItem
+from app.modules.shopping.models import Product, WishlistItem
 from app.modules.shopping.shopping_service import (
     add_user_shopping_item,
     delete_user_shopping_item,
     get_user_shopping_item,
     list_user_shopping_items,
+    recommend_shopping_for_user,
     update_user_shopping_item,
     update_user_shopping_item_status,
 )
@@ -21,8 +22,11 @@ from app.modules.shopping.shopping_validation import (
     ShoppingItemStatus,
     ShoppingItemStatusRequest,
     ShoppingItemUpdateRequest,
+    ShoppingRecommendationRequest,
+    ShoppingRecommendationResponse,
+    ShoppingRecommendedItem,
 )
-from app.schemas.common import MessageResponse, PaginatedResponse
+from app.schemas.common import MessageResponse, PaginatedResponse, ProductResponse
 
 
 def _serialize_shopping_item(item: WishlistItem) -> ShoppingItemResponse:
@@ -38,14 +42,18 @@ def _serialize_shopping_item(item: WishlistItem) -> ShoppingItemResponse:
     return ShoppingItemResponse(
         product_id=item.product_id,
         brand_id=product.brand_id,
+        brand_name=product.brand.name if product.brand is not None else None,
         name=product.name,
         category=product.category,
+        color=product.color,
+        aesthetic_tags=list(product.aesthetic_tags or []),
         description=product.description,
         price=product.price,
         currency=product.currency,
         product_url=product.product_url,
         image_url=product.image_url,
         source=product.source,
+        last_verified_at=product.last_verified_at,
         is_demonstration=is_demo,
         is_verified=is_verified,
         notes=item.notes,
@@ -121,3 +129,53 @@ def delete_shopping_item_controller(
 ) -> MessageResponse:
     delete_user_shopping_item(db, user_id, product_id)
     return MessageResponse(message="Shopping item removed.")
+
+
+def _serialize_product_response(product: Product) -> ProductResponse:
+    source = (product.source or "").strip().lower()
+    url = (product.product_url or "").strip().lower()
+    is_demo = source == "demo_catalog" or "example.com" in url
+    is_verified = (product.last_verified_at is not None) and (not is_demo)
+    return ProductResponse(
+        id=product.id,
+        brand_id=product.brand_id,
+        brand_name=product.brand.name if product.brand is not None else None,
+        name=product.name,
+        category=product.category,
+        color=product.color,
+        aesthetic_tags=list(product.aesthetic_tags or []),
+        description=product.description,
+        price=product.price,
+        currency=product.currency,
+        product_url=product.product_url,
+        image_url=product.image_url,
+        source=product.source,
+        last_verified_at=product.last_verified_at,
+        is_demonstration=is_demo,
+        is_verified=is_verified,
+    )
+
+
+def recommend_shopping_controller(
+    db: Session,
+    user_id: int,
+    payload: ShoppingRecommendationRequest,
+) -> ShoppingRecommendationResponse:
+    result = recommend_shopping_for_user(db, user_id, payload)
+    return ShoppingRecommendationResponse(
+        recommendations=[
+            ShoppingRecommendedItem(
+                product=_serialize_product_response(entry.product),
+                rationale=entry.rationale,
+                match_reasons=entry.match_reasons,
+                compatibility_score=entry.compatibility_score,
+            )
+            for entry in result.recommendations
+        ],
+        generation_mode=result.generation_mode,
+        model=result.model,
+        fallback_reason=result.fallback_reason,
+        sources=result.sources,
+        wardrobe_gaps=result.wardrobe_gaps,
+        message=result.message,
+    )

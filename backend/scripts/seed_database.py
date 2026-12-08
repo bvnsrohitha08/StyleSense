@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
 import sys
 from typing import Any
 
@@ -19,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app.db.model_registry  # noqa: F401
 from app.ai.rag.models import KnowledgeChunk, KnowledgeDocument
 from app.ai.rag.repository import SHARED_NAMESPACE, user_namespace
-from app.config import settings
+from app.config import BACKEND_DIR, settings
 from app.database import SessionLocal
 from app.modules.assistant.models import Conversation, Message
 from app.modules.auth.models import User
@@ -136,6 +138,150 @@ def seed_reference_catalog(
         "aesthetics": aesthetics_by_name,
         "brands": brands_by_name,
     }
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    normalized = raw.strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def seed_curated_catalog(
+    db: Session,
+    counts: dict[str, dict[str, int]],
+    *,
+    catalog_path: Path | None = None,
+) -> dict[str, list[Product]]:
+    """Seed verified non-demonstration catalog products idempotently (safe for production).
+
+    Ensures curated brands exist, inserts missing products, and updates changed
+    attributes in place while preserving existing primary keys and wishlist links.
+    """
+    path = catalog_path or (BACKEND_DIR / "seeds" / "curated_catalog.json")
+    if not path.is_file():
+        return {"curated_products": []}
+
+    raw_items = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw_items, list):
+        raise ValueError("curated_catalog.json must contain a JSON array.")
+
+    brands_by_name: dict[str, Brand] = {
+        brand.name: brand for brand in db.scalars(select(Brand)).all()
+    }
+    reference_brand_names = {name for name, _ in BRAND_CATALOG}
+    accounted_curated_brands: set[str] = set()
+    curated_products: list[Product] = []
+
+    for entry in raw_items:
+        product_url = str(entry.get("product_url") or "").strip()
+        source = str(entry.get("source") or "curated_catalog").strip()
+        if not product_url or source == "demo_catalog" or "example.com" in product_url.lower():
+            continue
+
+        brand_name = str(entry.get("brand_name") or "").strip()
+        brand_obj = brands_by_name.get(brand_name) if brand_name else None
+        if brand_name and brand_obj is None:
+            brand_website = str(entry.get("brand_website") or "").strip() or None
+            brand_obj = Brand(
+                name=brand_name,
+                website=brand_website,
+                logo_url=None,
+            )
+            db.add(brand_obj)
+            db.flush()
+            brands_by_name[brand_name] = brand_obj
+            accounted_curated_brands.add(brand_name)
+            _bump(counts, "brands", "created")
+        elif (
+            brand_name
+            and brand_name not in reference_brand_names
+            and brand_name not in accounted_curated_brands
+        ):
+            accounted_curated_brands.add(brand_name)
+            _bump(counts, "brands", "skipped")
+
+        verified_dt = _parse_iso_utc(entry.get("last_verified_at"))
+        color = str(entry.get("color") or "").strip() or None
+        aesthetic_tags = [
+            str(tag).strip()
+            for tag in (entry.get("aesthetic_tags") or [])
+            if str(tag).strip()
+        ]
+        description = str(entry.get("description") or "").strip() or None
+        raw_price = entry.get("price")
+        price = int(raw_price) if raw_price is not None else None
+        currency = str(entry.get("currency") or "INR").strip().upper()
+        image_url = str(entry.get("image_url") or "").strip() or None
+        name = str(entry.get("name") or "").strip()
+        category = str(entry.get("category") or "").strip()
+        is_active = bool(entry.get("is_active", True))
+
+        existing = db.scalars(select(Product).where(Product.product_url == product_url)).first()
+        if existing is None:
+            product = Product(
+                brand_id=brand_obj.id if brand_obj is not None else None,
+                name=name,
+                category=category,
+                color=color,
+                aesthetic_tags=aesthetic_tags,
+                description=description,
+                price=price,
+                currency=currency,
+                product_url=product_url,
+                image_url=image_url,
+                source=source,
+                last_verified_at=verified_dt,
+                is_active=is_active,
+            )
+            db.add(product)
+            db.flush()
+            curated_products.append(product)
+            _bump(counts, "curated_products", "created")
+        else:
+            existing_verified = existing.last_verified_at
+            if existing_verified is not None and existing_verified.tzinfo is not None:
+                existing_verified = existing_verified.astimezone(timezone.utc).replace(tzinfo=None)
+            target_brand_id = brand_obj.id if brand_obj is not None else None
+            changed = (
+                existing.brand_id != target_brand_id
+                or existing.name != name
+                or existing.category != category
+                or existing.color != color
+                or list(existing.aesthetic_tags or []) != aesthetic_tags
+                or existing.description != description
+                or existing.price != price
+                or existing.currency != currency
+                or existing.image_url != image_url
+                or existing.source != source
+                or existing_verified != verified_dt
+                or bool(existing.is_active) != is_active
+            )
+            if changed:
+                existing.brand_id = target_brand_id
+                existing.name = name
+                existing.category = category
+                existing.color = color
+                existing.aesthetic_tags = aesthetic_tags
+                existing.description = description
+                existing.price = price
+                existing.currency = currency
+                existing.image_url = image_url
+                existing.source = source
+                existing.last_verified_at = verified_dt
+                existing.is_active = is_active
+                db.flush()
+                _bump(counts, "curated_products", "updated")
+            else:
+                _bump(counts, "curated_products", "skipped")
+            curated_products.append(existing)
+
+    return {"curated_products": curated_products}
 
 
 def seed_catalog(db: Session, counts: dict[str, dict[str, int]]) -> dict[str, Any]:
