@@ -216,6 +216,15 @@ and cited shared-knowledge sources. It rejects IDs outside the supplied list.
 The backend must revalidate ownership and persist the result; this endpoint
 does not access application tables or write recommendations.
 
+The service retrieves fashion references using the request plus its structured
+occasion, style, color, fabric, and comfort preferences. After generation, it
+reranks candidates using only supplied item tags, colors, fabrics, and category
+labels. Explicit preference matches and basic outfit coverage have more weight
+than the model's initial score. Missing item metadata is reported as a caveat,
+not treated as proof that a garment does or does not meet a preference. The
+resulting score is a small-set heuristic, not a guarantee of personal taste,
+comfort, fit, or suitability.
+
 Example request:
 
 ```json
