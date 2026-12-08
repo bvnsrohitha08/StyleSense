@@ -204,6 +204,19 @@ def request_password_reset(
             error_code="email_service_unavailable",
         )
 
+    try:
+        base_url = settings.resolved_frontend_base_url.rstrip("/")
+    except ValueError as exc:
+        logger.warning(
+            "Password recovery aborted due to invalid frontend origin configuration (%s).",
+            type(exc).__name__,
+        )
+        raise APIError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password recovery email delivery is temporarily unavailable.",
+            error_code="email_service_unavailable",
+        ) from exc
+
     started_at = time.monotonic()
     user = get_user_for_authentication(db, payload.email)
     if user is None or not user.is_active:
@@ -227,7 +240,6 @@ def request_password_reset(
             expires_at=expires_at,
         )
 
-    base_url = settings.resolved_frontend_base_url.rstrip("/")
     reset_url = f"{base_url}/reset-password?token={quote(raw_token, safe='')}"
 
     try:
@@ -331,134 +343,3 @@ def update_authenticated_user_profile(
         )
     db.refresh(user)
     return user
-
-
-def _hash_reset_token(raw_token: str) -> str:
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-
-
-def _equalize_recovery_response_floor(started_at: float) -> None:
-    """Apply a lightweight bounded response floor compatible with Render Free workers."""
-    target_seconds = 0.16 + (secrets.randbelow(90) / 1000.0)
-    remaining = target_seconds - (time.monotonic() - started_at)
-    if remaining > 0:
-        time.sleep(min(remaining, 0.25))
-
-
-def request_password_reset(
-    db: Session,
-    payload: ForgotPasswordRequest,
-    *,
-    client_ip: str = "unknown",
-    email_service: EmailServiceProtocol | None = None,
-) -> str:
-    """Initiate a single-use hashed password reset and dispatch transactional email safely.
-
-    Checks rate limits and global email provider readiness BEFORE querying user
-    records so error/timing behavior never discloses account existence.
-    """
-    ip_key = f"forgot-ip:{(client_ip or 'unknown').strip()}"
-    email_digest = hashlib.sha256(payload.email.encode("utf-8")).hexdigest()[:24]
-    email_key = f"forgot-email:{email_digest}"
-
-    if not auth_recovery_rate_limiter.allow(ip_key, max_requests=5, window_seconds=900) or not auth_recovery_rate_limiter.allow(email_key, max_requests=5, window_seconds=900):
-        raise APIError(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many password reset requests. Please wait a few minutes before trying again.",
-            error_code="rate_limit_exceeded",
-        )
-
-    mailer = email_service or get_email_service()
-    if not mailer.is_configured():
-        raise APIError(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Password recovery email delivery is temporarily unavailable.",
-            error_code="email_service_unavailable",
-        )
-
-    started_at = time.monotonic()
-    user = get_user_for_authentication(db, payload.email)
-    if user is None or not user.is_active:
-        # Equalize local token/digest work and bounded floor before returning generic response.
-        _hash_reset_token(secrets.token_urlsafe(32))
-        _equalize_recovery_response_floor(started_at)
-        return GENERIC_PASSWORD_RESET_MESSAGE
-
-    raw_token = secrets.token_urlsafe(32)
-    token_hash = _hash_reset_token(raw_token)
-    ttl_minutes = settings.password_reset_token_expire_minutes
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
-    ).replace(tzinfo=None)
-
-    with transaction_scope(db):
-        set_password_reset_token(
-            db,
-            user.id,
-            token_hash=token_hash,
-            expires_at=expires_at,
-        )
-
-    base_url = settings.resolved_frontend_base_url.rstrip("/")
-    reset_url = f"{base_url}/reset-password?token={quote(raw_token, safe='')}"
-
-    try:
-        mailer.send_password_reset_email(
-            to_email=user.email,
-            reset_url=reset_url,
-            expires_in_minutes=ttl_minutes,
-            recipient_name=user.name,
-        )
-    except EmailDeliveryError as exc:
-        with transaction_scope(db):
-            clear_password_reset_token(
-                db,
-                user.id,
-                expected_token_hash=token_hash,
-            )
-        logger.warning(
-            "Password reset email delivery failed (%s); returning generic response.",
-            type(exc).__name__,
-        )
-        _equalize_recovery_response_floor(started_at)
-        return GENERIC_PASSWORD_RESET_MESSAGE
-
-    _equalize_recovery_response_floor(started_at)
-    return GENERIC_PASSWORD_RESET_MESSAGE
-
-
-def reset_user_password(
-    db: Session,
-    payload: PasswordResetRequest,
-    *,
-    client_ip: str = "unknown",
-) -> str:
-    """Validate and atomically consume a single-use reset token, updating password and bumping token_version."""
-    ip_key = f"reset-ip:{(client_ip or 'unknown').strip()}"
-    if not auth_recovery_rate_limiter.allow(ip_key, max_requests=10, window_seconds=900):
-        raise APIError(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many password reset attempts. Please wait a few minutes before trying again.",
-            error_code="rate_limit_exceeded",
-        )
-
-    token_hash = _hash_reset_token(payload.token)
-    new_password_hash = hash_password(payload.password)
-    now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-
-    with transaction_scope(db):
-        consumed = consume_password_reset_token(
-            db,
-            token_hash=token_hash,
-            new_password_hash=new_password_hash,
-            now_utc_naive=now_utc_naive,
-        )
-
-    if not consumed:
-        raise APIError(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This password reset link is invalid or has expired. Please request a new reset link.",
-            error_code="invalid_or_expired_reset_token",
-        )
-
-    return "Your password has been updated. You can now sign in with your new password."

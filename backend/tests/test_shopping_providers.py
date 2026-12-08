@@ -483,6 +483,7 @@ def test_freshness_attribution_migration_ai_grounding_and_discovery_preserved(
             "JWT_SECRET_KEY": _TEST_JWT_SECRET,
             "DATABASE_URL": f"sqlite:///{startup_db.as_posix()}",
             "CORS_ORIGINS": "https://style-sense-seven.vercel.app",
+            "FRONTEND_BASE_URL": "https://style-sense-seven.vercel.app",
         }
     )
     proc = subprocess.run(

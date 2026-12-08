@@ -497,6 +497,7 @@ def test_legacy_jwt_invalidation_conditional_clear_and_bounded_rate_limiter(
 
         # In production (Render proxy), forged leftmost X-Forwarded-For IP cannot bypass rightmost proxy IP throttling
         monkeypatch.setattr(settings, "app_env", "production")
+        monkeypatch.setattr(settings, "frontend_base_url", "https://style-sense-seven.vercel.app")
         auth_recovery_rate_limiter.clear()
         for idx in range(5):
             r = client.post(
@@ -511,5 +512,50 @@ def test_legacy_jwt_invalidation_conditional_clear_and_bounded_rate_limiter(
             json={"email": "unique99@stylesense.test"},
         )
         assert blocked.status_code == 429
+
+        # Production rejects localhost/loopback or unconfigured frontend origin before user lookup
+        for invalid_origin in (
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://[::1]:5173",
+            "",
+        ):
+            monkeypatch.setattr(settings, "frontend_base_url", invalid_origin)
+            monkeypatch.setattr(settings, "cors_origins", ["http://localhost:5173"])
+            auth_recovery_rate_limiter.clear()
+            cfg_res = client.post(
+                "/api/v1/auth/forgot-password",
+                json={"email": "legacy@stylesense.test"},
+            )
+            assert cfg_res.status_code == 503
+            assert cfg_res.json()["error_code"] == "email_service_unavailable"
+
+        # Production generates trusted public reset URL and preserves local dev localhost behavior
+        monkeypatch.setattr(settings, "frontend_base_url", "https://style-sense-seven.vercel.app")
+        auth_recovery_rate_limiter.clear()
+        fake_mailer.sent_calls.clear()
+        prod_res = client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "legacy@stylesense.test"},
+        )
+        assert prod_res.status_code == 200
+        assert len(fake_mailer.sent_calls) == 1
+        assert str(fake_mailer.sent_calls[-1]["reset_url"]).startswith(
+            "https://style-sense-seven.vercel.app/reset-password?token="
+        )
+
+        monkeypatch.setattr(settings, "app_env", "development")
+        monkeypatch.setattr(settings, "frontend_base_url", "")
+        monkeypatch.setattr(settings, "cors_origins", ["http://localhost:5173"])
+        auth_recovery_rate_limiter.clear()
+        dev_res = client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "legacy@stylesense.test"},
+        )
+        assert dev_res.status_code == 200
+        assert len(fake_mailer.sent_calls) == 2
+        assert str(fake_mailer.sent_calls[-1]["reset_url"]).startswith(
+            "http://localhost:5173/reset-password?token="
+        )
     finally:
         engine.dispose()

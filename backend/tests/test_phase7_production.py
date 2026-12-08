@@ -63,6 +63,19 @@ def test_production_config_rejects_insecure_settings(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="DATABASE_URL"):
         memory_db_cfg.validate_production_config()
 
+    # Localhost / loopback / missing non-local FRONTEND_BASE_URL rejected in production
+    for bad_frontend in ("http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173", ""):
+        bad_frontend_cfg = Settings(
+            _env_file=None,
+            APP_ENV="production",
+            JWT_SECRET_KEY="a" * 40,
+            DATABASE_URL=f"sqlite:///{db_file}",
+            CORS_ORIGINS="http://localhost:5173",
+            FRONTEND_BASE_URL=bad_frontend,
+        )
+        with pytest.raises(ValueError, match="FRONTEND_BASE_URL|localhost"):
+            bad_frontend_cfg.validate_production_config()
+
 
 def test_production_app_hides_docs_adds_security_headers_and_serves_health(tmp_path: Path) -> None:
     """Production app disables docs by default, sets security headers, and serves health probes."""

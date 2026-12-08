@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import ipaddress
 import json
 from pathlib import Path
 from typing import Annotated
@@ -26,6 +27,45 @@ _INSECURE_JWT_PLACEHOLDERS: frozenset[str] = frozenset(
         "test-secret",
     }
 )
+
+
+def _is_local_or_loopback_host(hostname: str | None) -> bool:
+    """Return True for localhost, *.localhost, loopback, or unspecified hostnames."""
+    if not hostname:
+        return False
+    clean = hostname.strip().rstrip(".").lower()
+    if clean == "localhost" or clean.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(clean)
+        return ip.is_loopback or ip.is_unspecified
+    except ValueError:
+        return False
+
+
+def _normalize_frontend_origin(
+    raw_url: str,
+    *,
+    reject_local: bool,
+    setting_name: str,
+) -> str:
+    """Validate and normalize a frontend origin URL without trusting request Host headers."""
+    candidate = (raw_url or "").strip().rstrip("/")
+    parsed = urlparse(candidate)
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"{setting_name} must be a valid http:// or https:// origin URL.")
+    if reject_local and _is_local_or_loopback_host(parsed.hostname):
+        raise ValueError(
+            f"Production {setting_name} cannot target localhost or a loopback address."
+        )
+    return f"{parsed.scheme.lower()}://{parsed.netloc}"
 
 
 def is_insecure_jwt_secret(secret: str | None, *, production: bool = False) -> bool:
@@ -231,20 +271,29 @@ class Settings(BaseSettings):
         """Return trusted frontend origin for password reset links, never trusting Host headers."""
         candidate = (self.frontend_base_url or "").strip().rstrip("/")
         if candidate:
-            parsed = urlparse(candidate)
-            if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
-                if self.is_production and (parsed.hostname or "").lower() in {"localhost", "127.0.0.1"}:
-                    return "https://style-sense-seven.vercel.app"
-                return f"{parsed.scheme.lower()}://{parsed.netloc}"
+            return _normalize_frontend_origin(
+                candidate,
+                reject_local=self.is_production,
+                setting_name="FRONTEND_BASE_URL",
+            )
 
         for origin in self.cors_origins:
-            parsed = urlparse((origin or "").strip())
-            if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
-                if self.is_production and (parsed.hostname or "").lower() in {"localhost", "127.0.0.1"}:
-                    continue
-                return f"{parsed.scheme.lower()}://{parsed.netloc}"
+            try:
+                return _normalize_frontend_origin(
+                    origin,
+                    reject_local=self.is_production,
+                    setting_name="CORS_ORIGINS",
+                )
+            except ValueError:
+                continue
 
-        return "https://style-sense-seven.vercel.app" if self.is_production else "http://localhost:5173"
+        if self.is_production:
+            raise ValueError(
+                "Production requires FRONTEND_BASE_URL (or a non-local CORS_ORIGINS origin) "
+                "to build password reset links; localhost fallback is not permitted."
+            )
+
+        return "http://localhost:5173"
 
     @property
     def docs_enabled(self) -> bool:
@@ -280,6 +329,9 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Every entry in CORS_ORIGINS must be a valid http:// or https:// origin."
                 )
+
+        # Fail fast if production lacks a non-local frontend origin for recovery URLs.
+        _ = self.resolved_frontend_base_url
 
 
 @lru_cache
