@@ -791,11 +791,11 @@ function ShoppingContent() {
           ) : (
             <EmptyState
               icon={<Sparkles size={24} />}
-              title="No personalized picks loaded yet"
-              description="Refresh your curated recommendations or browse the full Indian brand catalog."
+              title="No catalog picks available right now"
+              description="Direct brand catalog items are currently suppressed pending merchant permission. Use Explore Stores to discover personalized outfit ideas across Amazon India, Myntra, and AJIO."
               primaryAction={{
-                label: 'Browse Catalog',
-                onClick: () => handleSelectTab('catalog'),
+                label: products.length > 0 ? 'Browse Catalog' : 'Explore Stores',
+                onClick: () => handleSelectTab(products.length > 0 ? 'catalog' : 'explore'),
               }}
             />
           )}

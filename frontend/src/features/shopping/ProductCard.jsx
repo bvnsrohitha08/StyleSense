@@ -12,9 +12,11 @@ import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import {
+  formatAvailabilityLabel,
   formatCategoryLabel,
   formatProductPrice,
   formatVerifiedDate,
+  getProductSourceBadge,
   isSafeExternalUrl,
 } from './shoppingApi.js';
 
@@ -75,6 +77,8 @@ function ProductCard({
   const safeLink = isSafeExternalUrl(product?.product_url) ? product.product_url : '';
   const resolvedBrand = product?.brand_name || brandName || 'Catalog Brand';
   const verifiedDateLabel = formatVerifiedDate(product?.last_verified_at);
+  const sourceBadge = getProductSourceBadge(product);
+  const availabilityLabel = formatAvailabilityLabel(product?.availability);
 
   return (
     <Card
@@ -86,17 +90,13 @@ function ProductCard({
     >
       <div>
         <div className="relative border-b border-[var(--color-border)] bg-[#EDEBE1]/70 p-2 sm:p-2.5">
-          <div className="mb-2 flex items-center justify-between gap-1">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
             <Badge
-              variant={isVerified ? 'neutral' : isDemo ? 'warning' : 'neutral'}
+              variant={sourceBadge.variant}
               size="sm"
               className="whitespace-nowrap text-[10px]"
             >
-              {isVerified
-                ? 'Merchant Feed'
-                : isDemo
-                  ? 'Demo'
-                  : 'Catalog'}
+              {sourceBadge.label}
             </Badge>
 
             {(recommendationMeta || alignment?.isAligned) && (
@@ -141,7 +141,12 @@ function ProductCard({
 
           <div className="flex flex-wrap items-baseline justify-between gap-1">
             <p className="text-[0.95rem] sm:text-[1rem] font-semibold text-[var(--color-primary)]">
-              {formatProductPrice(product.price, product.currency)}
+              {formatProductPrice(
+                product.price,
+                product.currency,
+                product.price_max,
+                product.price_precision
+              )}
             </p>
             {product?.color && (
               <span className="text-[11px] font-medium text-[var(--color-text-secondary)] truncate max-w-[90px]">
@@ -172,9 +177,21 @@ function ProductCard({
             </div>
           )}
 
-          {verifiedDateLabel && isVerified && (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            {verifiedDateLabel && isVerified && (
+              <p className="text-[10px] text-[var(--color-text-muted)]">
+                Last Checked {verifiedDateLabel}
+              </p>
+            )}
+            {availabilityLabel && (
+              <span className="text-[10px] font-medium text-[#55694C]">
+                {availabilityLabel}
+              </span>
+            )}
+          </div>
+          {!isDemo && (
             <p className="text-[10px] text-[var(--color-text-muted)]">
-              Feed synced {verifiedDateLabel}
+              Check Store for Current Price
             </p>
           )}
         </div>
@@ -197,8 +214,9 @@ function ProductCard({
               href={safeLink}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open external listing for ${product.name}`}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[12px] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
+              aria-label={`Open direct product page for ${product.name}`}
+              title="Open direct product page"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[11.5px] font-semibold text-[var(--color-primary)] no-underline hover:bg-[var(--color-accent-subtle)]"
             >
               <ExternalLink size={13} aria-hidden="true" />
             </a>
@@ -250,6 +268,8 @@ export function ProductDetailModal({
   const safeLink = isSafeExternalUrl(product.product_url) ? product.product_url : '';
   const resolvedBrand = product.brand_name || brandName || 'Catalog Brand';
   const verifiedDateLabel = formatVerifiedDate(product.last_verified_at);
+  const modalSourceBadge = getProductSourceBadge(product);
+  const modalAvailability = formatAvailabilityLabel(product.availability);
 
   return (
     <Modal
@@ -273,24 +293,34 @@ export function ProductDetailModal({
               Catalog Price
             </p>
             <p className="text-[1.15rem] font-semibold text-[var(--color-primary)]">
-              {formatProductPrice(product.price, product.currency)}
+              {formatProductPrice(
+                product.price,
+                product.currency,
+                product.price_max,
+                product.price_precision
+              )}
             </p>
           </div>
 
-          <Badge variant={isVerified ? 'neutral' : isDemo ? 'warning' : 'neutral'}>
-            {isVerified
-              ? verifiedDateLabel
-                ? `Feed Synced (${verifiedDateLabel})`
-                : 'Official Merchant Feed'
-              : isDemo
-                ? 'Demonstration Entry (Not Live Store)'
-                : 'Unverified Entry'}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={modalSourceBadge.variant}>
+              {isVerified
+                ? verifiedDateLabel
+                  ? `${modalSourceBadge.label} · Last Checked ${verifiedDateLabel}`
+                  : modalSourceBadge.label
+                : isDemo
+                  ? 'Demonstration Entry (Not Live Store)'
+                  : modalSourceBadge.label}
+            </Badge>
+            {modalAvailability && (
+              <Badge variant="neutral">{modalAvailability}</Badge>
+            )}
+          </div>
         </div>
 
         {isVerified && (
           <p className="text-[11.5px] text-[var(--color-text-secondary)]">
-            Catalog pricing and details come from an official merchant feed snapshot and may change or vary by size on the merchant site.
+            Check Store for Current Price — pricing and size availability come from a {modalSourceBadge.label.toLowerCase()} and may differ on the merchant site.
           </p>
         )}
 

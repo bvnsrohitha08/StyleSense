@@ -13,6 +13,7 @@ from app.modules.shopping.shopping_controller import (
     discover_shopping_controller,
     get_shopping_item_controller,
     list_shopping_items_controller,
+    list_shopping_providers_controller,
     recommend_shopping_controller,
     update_shopping_item_controller,
     update_shopping_item_status_controller,
@@ -25,6 +26,7 @@ from app.modules.shopping.shopping_validation import (
     ShoppingItemStatus,
     ShoppingItemStatusRequest,
     ShoppingItemUpdateRequest,
+    ShoppingProvidersResponse,
     ShoppingRecommendationRequest,
     ShoppingRecommendationResponse,
 )
@@ -69,6 +71,18 @@ def add_my_shopping_item(
 ) -> ShoppingItemResponse:
     """Add a catalog product to the authenticated user's shopping list."""
     return add_shopping_item_controller(db, current_user.id, payload)
+
+
+@router.get(
+    "/providers",
+    response_model=ShoppingProvidersResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_shopping_providers(
+    _current_user: User = Depends(get_current_active_user),
+) -> ShoppingProvidersResponse:
+    """Return read-only catalog provider, Explore Stores, and authorization status metadata."""
+    return list_shopping_providers_controller()
 
 
 @router.get(

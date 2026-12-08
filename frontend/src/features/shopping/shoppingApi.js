@@ -65,6 +65,39 @@ export function formatVerifiedDate(isoValue) {
   });
 }
 
+export function getProductSourceBadge(product) {
+  const isDemo = Boolean(
+    product?.is_demonstration ||
+      product?.source === 'demo_catalog' ||
+      product?.freshness_status === 'demonstration'
+  );
+  if (isDemo) {
+    return { label: 'Demo', variant: 'warning' };
+  }
+  if (product?.freshness_status === 'stale') {
+    return { label: 'Stale Snapshot', variant: 'warning' };
+  }
+  if (product?.freshness_status === 'unavailable') {
+    return { label: 'Unavailable', variant: 'neutral' };
+  }
+  if (
+    product?.source === 'curated_catalog' ||
+    product?.freshness_status === 'curated_snapshot'
+  ) {
+    return { label: 'Catalog Snapshot', variant: 'neutral' };
+  }
+  if (product?.is_verified) {
+    return { label: 'Merchant Feed', variant: 'neutral' };
+  }
+  return { label: 'Catalog', variant: 'neutral' };
+}
+
+export function formatAvailabilityLabel(availability) {
+  if (availability === 'in_stock') return 'In Stock';
+  if (availability === 'out_of_stock') return 'Out of Stock';
+  return '';
+}
+
 export const SORT_OPTIONS = [
   { value: 'relevance', label: 'Best Profile Match' },
   { value: 'name_asc', label: 'Name (A–Z)' },
@@ -101,11 +134,27 @@ export function isSafeExternalUrl(url) {
   }
 }
 
-export function formatProductPrice(price, currency = 'INR') {
+export function formatProductPrice(
+  price,
+  currency = 'INR',
+  priceMax = null,
+  pricePrecision = null
+) {
   if (price === null || price === undefined || Number.isNaN(Number(price))) {
     return 'Price not listed';
   }
-  return formatCurrencyValue(price, currency);
+  const formattedMin = formatCurrencyValue(price, currency);
+  const precision = typeof pricePrecision === 'string' ? pricePrecision.trim().toLowerCase() : '';
+  const hasRangeUpper =
+    typeof priceMax === 'number' && !Number.isNaN(priceMax) && priceMax > Number(price);
+
+  if (precision === 'range' && hasRangeUpper) {
+    return `${formattedMin} – ${formatCurrencyValue(priceMax, currency)}`;
+  }
+  if (precision === 'starting_from' || (precision === 'range' && !hasRangeUpper)) {
+    return `From ${formattedMin}`;
+  }
+  return formattedMin;
 }
 
 export function formatCategoryLabel(category) {
@@ -234,6 +283,9 @@ export async function listCatalogProducts(filters = {}) {
       if (Number.isInteger(parsedBrand) && parsedBrand >= 1) {
         cleanParams.brand_id = parsedBrand;
       }
+    }
+    if (typeof filters.merchant === 'string' && filters.merchant.trim()) {
+      cleanParams.merchant = filters.merchant.trim().toLowerCase().slice(0, 80);
     }
     const hasMin =
       filters.min_price !== '' && filters.min_price !== null && filters.min_price !== undefined;
@@ -433,5 +485,21 @@ export async function discoverMultiStoreShopping(payload = {}) {
       extractApiError(error, 'Unable to generate multi-store shopping suggestions.'),
       { cause: error }
     );
+  }
+}
+
+export async function listShoppingProviders() {
+  if (isMockApiMode()) {
+    return {
+      catalog_providers: [],
+      explore_stores_platforms: [],
+      merchant_feed_authorizations: [],
+    };
+  }
+  try {
+    const response = await apiClient.get('/shopping/providers');
+    return response.data;
+  } catch {
+    return null;
   }
 }

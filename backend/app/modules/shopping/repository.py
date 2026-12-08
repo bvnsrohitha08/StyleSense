@@ -45,6 +45,7 @@ def list_products(
     *,
     category: str | None = None,
     brand_id: int | None = None,
+    merchant: str | None = None,
     color: str | None = None,
     aesthetic: str | None = None,
     search_query: str | None = None,
@@ -57,7 +58,7 @@ def list_products(
     limit: int = 20,
     offset: int = 0,
 ) -> list[Product]:
-    """List catalog products with optional category, brand, color, aesthetic, search, and price filters.
+    """List catalog products with optional category, brand, merchant, color, aesthetic, search, and price filters.
 
     Price filtering requires ``currency`` so prices across different currencies
     are never compared without explicit conversion.
@@ -78,6 +79,8 @@ def list_products(
         stmt = stmt.where(Product.category.ilike(category.strip()))
     if brand_id is not None:
         stmt = stmt.where(Product.brand_id == brand_id)
+    if merchant is not None and merchant.strip():
+        stmt = stmt.where(func.lower(Product.merchant) == merchant.strip().lower())
     if color is not None and color.strip():
         color_pattern = f"%{escape_like(color.strip())}%"
         stmt = stmt.where(Product.color.ilike(color_pattern, escape="\\"))
@@ -131,10 +134,15 @@ def upsert_product(
     category: str,
     product_url: str,
     brand_id: int | None = None,
+    external_product_id: str | None = None,
+    merchant: str | None = None,
+    availability: str | None = None,
     color: str | None = None,
     aesthetic_tags: list[str] | None = None,
     description: str | None = None,
     price: int | None = None,
+    price_max: int | None = None,
+    price_precision: str | None = None,
     currency: str = "INR",
     image_url: str | None = None,
     source: str | None = None,
@@ -142,8 +150,9 @@ def upsert_product(
     is_active: bool = True,
     trusted_internal: bool = True,
 ) -> Product:
-    """Create or update a catalog product deduplicated by ``product_url``.
+    """Create or update a catalog product deduplicated by ``(merchant, external_product_id)`` or ``product_url``.
 
+    Preserves primary key IDs and wishlist references across refreshes.
     Intended strictly for trusted internal catalog seeding/sync operations.
     """
     if not trusted_internal:
@@ -155,27 +164,57 @@ def upsert_product(
     if not clean_name or not clean_category or not clean_url:
         raise InvalidDataError("Product name, category, and product_url are required.")
 
+    clean_ext_id = external_product_id.strip() if external_product_id and external_product_id.strip() else None
+    clean_merchant = merchant.strip().lower() if merchant and merchant.strip() else None
+    clean_availability = availability.strip().lower() if availability and availability.strip() else None
+    if clean_availability is not None and clean_availability not in ("in_stock", "out_of_stock", "unknown"):
+        raise InvalidDataError("availability must be 'in_stock', 'out_of_stock', or 'unknown'.")
+
+    clean_precision = price_precision.strip().lower() if price_precision and price_precision.strip() else None
+    if clean_precision is not None and clean_precision not in ("exact", "starting_from", "range", "unknown"):
+        raise InvalidDataError("price_precision must be 'exact', 'starting_from', 'range', or 'unknown'.")
+    if price_max is not None:
+        if price_max < 0:
+            raise InvalidDataError("price_max must be non-negative.")
+        if price is not None and price_max < price:
+            raise InvalidDataError("price_max must be greater than or equal to price.")
+
     clean_color = color.strip() if color and color.strip() else None
     clean_tags = [tag.strip() for tag in (aesthetic_tags or []) if isinstance(tag, str) and tag.strip()]
 
     clean_currency = validate_budget_and_currency(
         budget_min=price,
-        budget_max=None,
+        budget_max=price_max,
         currency=currency,
     )
     if brand_id is not None and db.get(Brand, brand_id) is None:
         raise RecordNotFoundError("Referenced brand not found.")
 
-    product = db.scalars(select(Product).where(Product.product_url == clean_url)).first()
+    product: Product | None = None
+    if clean_merchant is not None and clean_ext_id is not None:
+        product = db.scalars(
+            select(Product).where(
+                Product.merchant == clean_merchant,
+                Product.external_product_id == clean_ext_id,
+            )
+        ).first()
+    if product is None:
+        product = db.scalars(select(Product).where(Product.product_url == clean_url)).first()
+
     if product is None:
         product = Product(
             brand_id=brand_id,
+            external_product_id=clean_ext_id,
+            merchant=clean_merchant,
+            availability=clean_availability,
             name=clean_name,
             category=clean_category,
             color=clean_color,
             aesthetic_tags=clean_tags,
             description=description,
             price=price,
+            price_max=price_max,
+            price_precision=clean_precision,
             currency=clean_currency,
             product_url=clean_url,
             image_url=image_url,
@@ -186,13 +225,19 @@ def upsert_product(
         db.add(product)
     else:
         product.brand_id = brand_id
+        product.external_product_id = clean_ext_id
+        product.merchant = clean_merchant
+        product.availability = clean_availability
         product.name = clean_name
         product.category = clean_category
         product.color = clean_color
         product.aesthetic_tags = clean_tags
         product.description = description
         product.price = price
+        product.price_max = price_max
+        product.price_precision = clean_precision
         product.currency = clean_currency
+        product.product_url = clean_url
         product.image_url = image_url
         product.source = source
         product.last_verified_at = last_verified_at
@@ -276,7 +321,7 @@ def get_wishlist_item(
     user_id: int,
     product_id: int,
 ) -> WishlistItem | None:
-    """Retrieve a shopping/wishlist entry owned by ``user_id`` with its active product."""
+    """Retrieve a shopping/wishlist entry owned by ``user_id`` with its associated product."""
     stmt = (
         select(WishlistItem)
         .options(selectinload(WishlistItem.product).selectinload(Product.brand))
@@ -284,7 +329,6 @@ def get_wishlist_item(
         .where(
             WishlistItem.user_id == user_id,
             WishlistItem.product_id == product_id,
-            Product.is_active.is_(True),
         )
     )
     return db.scalars(stmt).first()
@@ -317,7 +361,7 @@ def list_wishlist_items(
         select(WishlistItem)
         .options(selectinload(WishlistItem.product).selectinload(Product.brand))
         .join(Product, Product.id == WishlistItem.product_id)
-        .where(WishlistItem.user_id == user_id, Product.is_active.is_(True))
+        .where(WishlistItem.user_id == user_id)
     )
     if status is not None and status.strip():
         stmt = stmt.where(WishlistItem.status == _normalize_shopping_status(status))
