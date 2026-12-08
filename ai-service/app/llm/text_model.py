@@ -31,15 +31,29 @@ def generate_text(
     if response_format is not None:
         parameters["response_format"] = response_format
     started = perf_counter()
-    completion = get_groq_client().chat.completions.create(**parameters)
-    text = (completion.choices[0].message.content or "").strip()
-    if on_metrics is not None:
+    try:
+        completion = get_groq_client().chat.completions.create(**parameters)
+        text = (completion.choices[0].message.content or "").strip()
         usage = getattr(completion, "usage", None)
-        on_metrics({
+        metrics = {
+            "success": 1,
             "elapsed_seconds": round(perf_counter() - started, 4),
             "prompt_tokens": getattr(usage, "prompt_tokens", None),
             "completion_tokens": getattr(usage, "completion_tokens", None),
             "total_tokens": getattr(usage, "total_tokens", None),
             "response_characters": len(text),
-        })
+        }
+    except Exception:
+        metrics = {"success": 0, "elapsed_seconds": round(perf_counter() - started, 4)}
+        if on_metrics is not None:
+            try:
+                on_metrics(metrics)
+            except Exception:
+                pass
+        raise
+    if on_metrics is not None:
+        try:
+            on_metrics(metrics)
+        except Exception:
+            pass
     return text
