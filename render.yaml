@@ -57,6 +57,8 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: FRONTEND_BASE_URL
+        value: https://style-sense-seven.vercel.app
       - key: VISION_ALLOWED_IMAGE_HOSTS
         value: res.cloudinary.com
 
