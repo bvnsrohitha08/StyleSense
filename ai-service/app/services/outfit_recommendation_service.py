@@ -12,6 +12,7 @@ from app.llm.model_registry import CHAT_MODEL
 from app.llm.text_model import generate_text
 from app.rag.context_builder import build_retrieved_context
 from app.rag.ingestion_pipeline import get_rag_pipeline
+from app.services.outfit_ranker import rerank_outfits
 from app.schemas.recommendations import (
     OutfitRecommendationRequest,
     OutfitRecommendationResponse,
@@ -34,7 +35,17 @@ def recommend_outfits(
     if not item_by_id:
         raise OutfitRecommendationError("No authorized wardrobe items were supplied")
 
-    query = f"{request.occasion or ''} {request.message}".strip()
+    query_parts = [request.message]
+    for label, values in (
+        ("Occasion", [request.occasion] if request.occasion else []),
+        ("Style", request.style_preferences),
+        ("Preferred colors", request.preferred_colors),
+        ("Preferred fabrics", request.preferred_fabrics),
+        ("Comfort constraints", request.comfort_constraints),
+    ):
+        if values:
+            query_parts.append(f"{label}: {', '.join(values)}")
+    query = "\n".join(query_parts)[:6000]
     try:
         retrieved = get_rag_pipeline().retrieve(query)
     except Exception as exc:
@@ -92,7 +103,7 @@ def recommend_outfits(
             raise OutfitRecommendationError("Model returned an ID outside the supplied wardrobe")
     if len(response.outfits) > request.max_outfits:
         raise OutfitRecommendationError("Model returned more outfits than requested")
-    return response
+    return rerank_outfits(response, request)
 
 
 def _sources(retrieved: list[dict[str, object]]) -> list[dict[str, object]]:
