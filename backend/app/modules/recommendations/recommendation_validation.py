@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -18,6 +18,8 @@ class RecommendationGenerateRequest(StrictInputSchema):
     occasion: str | None = Field(default=None, max_length=100)
     season: str | None = Field(default=None, max_length=50)
     count: int = Field(default=3, ge=1, le=5)
+    prefer_ai: bool = True
+    allow_fallback: bool = True
 
     @field_validator("occasion", "season")
     @classmethod
@@ -77,6 +79,8 @@ class RecommendationResponse(BaseModel):
     season: str | None = None
     description: str | None = None
     explanation: str | None = None
+    compatibility_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    caveats: list[str] = Field(default_factory=list)
     is_saved: bool
     items: list[ClothingItemResponse]
     feedback: OutfitFeedbackResponse | None = None
@@ -90,4 +94,7 @@ class RecommendationGenerationResponse(BaseModel):
     items: list[RecommendationResponse]
     count: int
     generation_mode: str = "rule_based"
+    model: str | None = None
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    fallback_reason: str | None = None
     message: str

@@ -1,6 +1,7 @@
 import apiClient, {
   clearAccessToken,
   getAccessToken,
+  isMockApiMode,
   isRealBackendMode,
   setAccessToken,
 } from '../../services/api.js';
@@ -241,6 +242,17 @@ export async function getCurrentUserRequest() {
     }
     throw error;
   }
+}
+
+export async function updateProfileRequest({ fullName, email }) {
+  if (isMockApiMode() || isDevAuthMockEnabled()) {
+    throw new Error('Profile editing is only available against the real FastAPI backend.');
+  }
+  const payload = {};
+  if (fullName !== undefined) payload.name = fullName.trim();
+  if (email !== undefined) payload.email = email.trim().toLowerCase();
+  const response = await apiClient.put(AUTH_ENDPOINTS.PROFILE, payload);
+  return { user: normalizeUser(response.data) };
 }
 
 export async function forgotPasswordRequest({ email }) {

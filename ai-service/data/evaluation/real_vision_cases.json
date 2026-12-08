@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "dataset_id": "stylesense-real-vision-cc0-v1",
+  "split": "real_photo_sanity",
+  "review_status": "visible-item and color labels were visually reviewed once during dataset assembly; obtain a second project review before using results as a product-quality claim",
+  "purpose": "Small, reproducible smoke set for the Qwen vision path using real photographs. It is not representative of users, devices, lighting, garment categories, or populations and must not be reported as general model accuracy.",
+  "label_scope": [
+    "visible clothing category",
+    "plain-language visible color",
+    "obvious pattern or construction detail when listed"
+  ],
+  "privacy_scope": "Selected photos show garments on hangers, a mannequin, or an isolated shoe. Do not infer or score identity, age, gender, body shape, measurements, health, ethnicity, or other personal attributes.",
+  "cases": [
+    {
+      "id": "real-white-short-sleeve-v-neck-top",
+      "split": "real_photo_sanity",
+      "image_file": "real-vision/white-tshirt.jpg",
+      "sha256": "dab6fedd193389c8531fe8ae130610e1e8b06d1b69daed0c158dc558007016f4",
+      "expected_visible_items": [
+        {
+          "category": "t-shirt",
+          "category_aliases": ["t-shirt", "tee", "tshirt", "shirt", "top"],
+          "visible_color": "white",
+          "color_aliases": ["white", "off-white", "ivory"]
+        }
+      ],
+      "review_notes": "A single short-sleeved V-neck top on a very light background; low contrast makes exact garment edges and shade uncertain.",
+      "source": {
+        "file_page": "https://commons.wikimedia.org/wiki/File:White-tshirt.jpg",
+        "author": "Paulinaela",
+        "source_description": "Own work",
+        "original_date": "2026-03-14",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "local_image_note": "Wikimedia Commons 1280-pixel thumbnail; no additional local edits."
+      }
+    },
+    {
+      "id": "real-clothing-rack-mixed-tops",
+      "split": "real_photo_sanity",
+      "image_file": "real-vision/colorful-tshirts.jpg",
+      "sha256": "8981addc119535166caf7fb5922662c24635b5fde84214985e88c83e061f6d01",
+      "expected_visible_items": [
+        {
+          "category": "top",
+          "category_aliases": ["top", "shirt", "t-shirt", "tee", "tshirt"],
+          "visible_color": "white",
+          "color_aliases": ["white", "cream", "light gray"]
+        },
+        {
+          "category": "top",
+          "category_aliases": ["top", "shirt", "t-shirt", "tee", "tshirt"],
+          "visible_color": "black",
+          "color_aliases": ["black", "dark", "navy"]
+        },
+        {
+          "category": "top",
+          "category_aliases": ["top", "shirt", "t-shirt", "tee", "tshirt"],
+          "visible_color": "red-orange",
+          "color_aliases": ["red-orange", "orange", "red"]
+        }
+      ],
+      "review_notes": "A dense rack scene. These are representative visible examples, not an exhaustive garment count; distinguish foreground light, central dark, and upper-right warm-colored tops.",
+      "source": {
+        "file_page": "https://commons.wikimedia.org/wiki/File:Tshirt.jpg",
+        "author": "Kai Pilger",
+        "source_description": "Pexels photograph; Wikimedia Commons identifies it as CC0",
+        "original_date": "2018-04-08",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "local_image_note": "Wikimedia Commons 1280-pixel thumbnail; no additional local edits."
+      }
+    },
+    {
+      "id": "real-olive-cargo-pants-on-hanger",
+      "split": "real_photo_sanity",
+      "image_file": "real-vision/cargo-pants.jpg",
+      "sha256": "71e2c2c18636debadbd662fefc2439b899c5c239d121bee73f46db0921c5fb3a",
+      "expected_visible_items": [
+        {
+          "category": "cargo pants",
+          "category_aliases": ["cargo pants", "cargo trousers", "pants", "trousers"],
+          "visible_color": "olive green",
+          "color_aliases": ["olive", "olive green", "green", "khaki"]
+        }
+      ],
+      "review_notes": "A pair of olive cargo pants hanging against a light door; the large flap pockets are visible.",
+      "source": {
+        "file_page": "https://commons.wikimedia.org/wiki/File:Cargo_pants_001.jpg",
+        "author": "Ocdp",
+        "source_description": "Own work",
+        "original_date": "2013-04-11",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "local_image_note": "Wikimedia Commons 1280-pixel thumbnail; no additional local edits."
+      }
+    },
+    {
+      "id": "real-blue-fringed-dress-on-mannequin",
+      "split": "real_photo_sanity",
+      "image_file": "real-vision/museum-dress.jpg",
+      "sha256": "48fee6757ad3b8146022ef4a76696b13d29699c112e6b7509aac0c80497c7ace",
+      "expected_visible_items": [
+        {
+          "category": "dress",
+          "category_aliases": ["dress", "one-piece dress", "gown"],
+          "visible_color": "blue",
+          "color_aliases": ["blue", "royal blue", "cobalt blue"],
+          "visible_details": ["lace-like texture", "fringe"]
+        }
+      ],
+      "review_notes": "A blue textured, fringed dress displayed on a mannequin in a museum. Room lighting may shift the precise blue shade.",
+      "source": {
+        "file_page": "https://commons.wikimedia.org/wiki/File:Dress,_details_unknown_-_Mus%C3%A9e_de_la_mode_-_Montreal,_Canada_-_DSC07252.jpg",
+        "author": "Daderot",
+        "source_description": "Own work",
+        "original_date": "2016-09-25",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "local_image_note": "Wikimedia Commons 1280-pixel thumbnail; no additional local edits."
+      }
+    },
+    {
+      "id": "real-dark-sport-sneaker-isolated",
+      "split": "real_photo_sanity",
+      "image_file": "real-vision/worn-shoe.png",
+      "sha256": "0fc76c855540b85f3b4e4ca5ca4edf4a8c37eca34c5939145a4bcc308d725541",
+      "expected_visible_items": [
+        {
+          "category": "sneaker",
+          "category_aliases": ["sneaker", "trainer", "athletic shoe", "shoe"],
+          "visible_color": "black and gray",
+          "color_aliases": ["black and gray", "black", "gray", "grey", "white"]
+        }
+      ],
+      "review_notes": "One isolated lace-up athletic shoe on a transparent/light background; exact brand and model are not part of the labels.",
+      "source": {
+        "file_page": "https://commons.wikimedia.org/wiki/File:Worn_Shoe.png",
+        "author": "Aupajo",
+        "source_description": "Own work",
+        "original_date": "2010-09-08",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "local_image_note": "Wikimedia Commons 1280-pixel thumbnail; no additional local edits."
+      }
+    }
+  ]
+}

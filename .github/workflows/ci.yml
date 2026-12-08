@@ -13,6 +13,7 @@ on:
       - feature/backend-migration
       - feature/mock-api
       - feature/mock-api-ci
+      - feature/mlops-integration
   workflow_dispatch:
 
 permissions:
@@ -132,3 +133,104 @@ jobs:
 
       - name: Run mock API regression tests
         run: python -m pytest tests/ -v --tb=short
+
+  ai-service:
+    name: AI Service Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: ai-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install AI service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify dependency compatibility
+        run: python -m pip check
+
+      - name: Run AI service automated verification suite
+        env:
+          AI_SERVICE_SECRET: ci-test-internal-secret-value
+        run: python -m unittest discover -s tests -v
+  docker-verification:
+    name: Docker Container Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build AI service image
+        run: |
+          docker build \
+            -t stylesense-ai:ci ./ai-service
+
+      - name: Build backend image
+        run: |
+          docker build \
+            -t stylesense-backend:ci ./backend
+
+      - name: Start AI service container
+        run: |
+          docker run -d \
+            --name stylesense-ai \
+            -p 8002:8002 \
+            -e AI_SERVICE_SECRET=ci-test-internal-secret-value \
+            -e APP_ENV=development \
+            stylesense-ai:ci
+
+      - name: Verify AI service health
+        run: |
+          curl --fail \
+            --retry 30 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            http://localhost:8002/health
+
+      - name: Start backend container
+        run: |
+          docker run -d \
+            --name stylesense-backend \
+            -p 8000:8000 \
+            -e APP_ENV=development \
+            -e JWT_SECRET_KEY=ci-only-test-secret-not-for-production \
+            -e DATABASE_URL=sqlite:////app/data/database/stylesense.db \
+            stylesense-backend:ci \
+            sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+      - name: Verify backend health
+        run: |
+          curl --fail \
+            --retry 30 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            http://localhost:8000/health
+
+      - name: Display container logs
+        if: always()
+        run: |
+          docker logs stylesense-ai || true
+          docker logs stylesense-backend || true
+
+      - name: Clean up containers
+        if: always()
+        run: |
+          docker rm -f stylesense-ai stylesense-backend || true

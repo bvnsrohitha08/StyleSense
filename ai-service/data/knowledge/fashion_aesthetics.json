@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "dataset_id": "fashion_aesthetics",
+  "dataset_title": "User-editable fashion style vocabulary",
+  "content_policy": "Original, non-exhaustive product taxonomy. Labels describe outfit preferences only and must not imply personality, identity, culture, or demographic traits.",
+  "source_metadata": [
+    {
+      "id": "project-aesthetic-taxonomy",
+      "title": "StyleSense style vocabulary and use policy",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://fashion-aesthetics/style-vocabulary",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Editorial vocabulary for conversation, not a scientific classification or complete account of fashion cultures.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Style labels are optional user preferences",
+      "source_id": "project-aesthetic-taxonomy",
+      "tags": ["aesthetics", "personalization", "taxonomy"],
+      "content": "Style labels such as classic, minimalist, casual, sporty, romantic, and eclectic are optional shorthand for garment and styling preferences. They are not fixed identities, psychological profiles, or cultural categories. A person may combine, change, or reject labels. Ask which visible design features they mean, such as silhouette, color, texture, formality, or accessories, and let their direct preferences take priority over a tag."
+    },
+    {
+      "title": "Avoid flattening cultural styles into aesthetic tags",
+      "source_id": "project-aesthetic-taxonomy",
+      "tags": ["aesthetics", "culture", "respect"],
+      "content": "Do not reduce a cultural, religious, ceremonial, or community-specific garment to a generic trend label. If a user asks about a culturally specific item, identify uncertainty, avoid treating sacred or restricted dress as costume, and provide context only when a reliable source is available. Do not infer a person's culture or identity from clothing."
+    }
+  ]
+}

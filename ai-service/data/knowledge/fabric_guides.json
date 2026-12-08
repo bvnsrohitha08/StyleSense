@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "dataset_id": "fabric_guides",
+  "dataset_title": "Textile labels, care, and fabric uncertainty",
+  "content_policy": "Care recommendations defer to garment-specific labels. The corpus avoids promising performance from fiber names alone.",
+  "source_metadata": [
+    {
+      "id": "ftc-care-labeling-rule",
+      "title": "Care Labeling of Textile Wearing Apparel & Certain Piece Goods (16 CFR Part 423)",
+      "authors": ["Federal Trade Commission"],
+      "publisher": "Federal Trade Commission",
+      "published": "current",
+      "url": "https://www.ftc.gov/legal-library/browse/rules/care-labeling-textile-wearing-apparel-certain-piece-goods-text",
+      "license": "U.S. government rule text; public domain in the United States, subject to 17 U.S.C. §105 exceptions",
+      "license_url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title17/html/USCODE-2024-title17-chap1-sec105.htm",
+      "provenance_type": "public_domain_us_government",
+      "accessed_at": "2026-12-07",
+      "limitations": "U.S. federal care-labeling rule; legal applicability varies by jurisdiction and is not a substitute for the garment label.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "project-fabric-guidance",
+      "title": "StyleSense fabric and care response policy",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://fabric-guides/care-and-uncertainty",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Practical response policy; not a laboratory performance assessment of any garment.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Follow the care instructions for the specific garment",
+      "source_id": "ftc-care-labeling-rule",
+      "tags": ["fabric", "garment-care", "labels"],
+      "content": "The U.S. Federal Trade Commission's care-labeling rule requires manufacturers and importers of covered apparel to provide regular care instructions and warnings on labels. For advice about an owned garment, prioritize its actual care label or manufacturer instructions. If the label is missing or the item is delicate, embellished, blended, or vintage, do not guess a wash or heat setting; recommend checking the maker or a qualified cleaner. The cited rule is U.S.-specific and describes labeling duties, not a legal duty for the wearer."
+    },
+    {
+      "title": "A fiber name alone does not determine comfort or care",
+      "source_id": "project-fabric-guidance",
+      "tags": ["fabric", "comfort", "uncertainty"],
+      "content": "A fiber label does not describe every property of a finished garment. Yarn, knit or weave structure, fabric weight, finishing, blends, garment construction, activity, weather, and the wearer's own sensory preferences can change how an item feels and performs. Describe these as variables; do not claim that a material is always breathable, non-irritating, cooling, durable, or easy-care. For cleaning, defer to the item's label."
+    },
+    {
+      "title": "Ask about the wearer's fabric comfort",
+      "source_id": "project-fabric-guidance",
+      "tags": ["comfort", "sensory", "personalization"],
+      "content": "Personal comfort may depend on texture, seams, tags, stretch, weight, warmth, moisture, and movement. Ask which qualities the wearer wants or avoids. Do not infer allergies, sensory conditions, or medical needs. Offer choices and note uncertainty when garment construction or fabric composition is unknown."
+    }
+  ]
+}

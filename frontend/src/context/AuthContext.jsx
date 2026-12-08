@@ -5,7 +5,7 @@ import {
   useState,
 } from 'react';
 import { AuthContext } from './authContextObject.js';
-import { clearAccessToken, setUnauthorizedHandler } from '../services/api.js';
+import { clearAccessToken, registerUnauthorizedHandler } from '../services/api.js';
 import {
   extractAuthError,
   getCurrentUserRequest,
@@ -13,6 +13,7 @@ import {
   loginRequest,
   logoutRequest,
   registerRequest,
+  updateProfileRequest,
 } from '../features/auth/authApi.js';
 
 export function AuthProvider({ children }) {
@@ -64,7 +65,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    return registerUnauthorizedHandler(() => {
       clearAccessToken();
       setIsMockSession(false);
       setUser((prev) => {
@@ -74,10 +75,6 @@ export function AuthProvider({ children }) {
         return null;
       });
     });
-
-    return () => {
-      setUnauthorizedHandler(null);
-    };
   }, []);
 
   const login = useCallback(async ({ email, password }) => {
@@ -85,19 +82,13 @@ export function AuthProvider({ children }) {
     setSessionNotice('');
     try {
       const result = await loginRequest({ email, password });
-      if (!result.user) {
-        const message =
-          'Sign in succeeded, but no user profile was returned by the server.';
-        setAuthError(message);
-        throw new Error(message);
-      }
-      setUser(result.user);
+      setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock));
       return result.user;
     } catch (error) {
       const message = extractAuthError(
         error,
-        'Unable to sign in right now. Please try again.'
+        'Unable to sign in with those credentials.'
       );
       setAuthError(message);
       throw new Error(message, { cause: error });
@@ -109,19 +100,31 @@ export function AuthProvider({ children }) {
     setSessionNotice('');
     try {
       const result = await registerRequest({ fullName, email, password });
-      if (!result.user) {
-        const message =
-          'Account creation succeeded, but no user profile was returned by the server.';
-        setAuthError(message);
-        throw new Error(message);
-      }
-      setUser(result.user);
+      setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock));
       return result.user;
     } catch (error) {
       const message = extractAuthError(
         error,
-        'Unable to create your account right now. Please try again.'
+        'Unable to create your account right now.'
+      );
+      setAuthError(message);
+      throw new Error(message, { cause: error });
+    }
+  }, []);
+
+  const updateProfile = useCallback(async ({ fullName, email }) => {
+    setAuthError('');
+    try {
+      const result = await updateProfileRequest({ fullName, email });
+      if (result.user) {
+        setUser(result.user);
+      }
+      return result.user;
+    } catch (error) {
+      const message = extractAuthError(
+        error,
+        'Unable to update your profile.'
       );
       setAuthError(message);
       throw new Error(message, { cause: error });
@@ -142,13 +145,8 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const clearAuthError = useCallback(() => {
-    setAuthError('');
-  }, []);
-
-  const clearSessionNotice = useCallback(() => {
-    setSessionNotice('');
-  }, []);
+  const clearAuthError = useCallback(() => setAuthError(''), []);
+  const clearSessionNotice = useCallback(() => setSessionNotice(''), []);
 
   const value = useMemo(
     () => ({
@@ -157,10 +155,11 @@ export function AuthProvider({ children }) {
       isInitializing,
       authError,
       sessionNotice,
-      isMockMode: isDevAuthMockEnabled(),
+      isDevMockEnabled: isDevAuthMockEnabled(),
       isMockSession,
       login,
       register,
+      updateProfile,
       logout,
       restoreSession,
       clearAuthError,
@@ -174,6 +173,7 @@ export function AuthProvider({ children }) {
       isMockSession,
       login,
       register,
+      updateProfile,
       logout,
       restoreSession,
       clearAuthError,
@@ -183,3 +183,5 @@ export function AuthProvider({ children }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
+export default AuthProvider;

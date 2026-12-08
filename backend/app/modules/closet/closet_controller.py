@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.modules.closet.closet_service import (
+    analyze_user_closet_item_image,
     create_user_closet_item,
     delete_user_closet_item,
     get_user_closet_item,
@@ -14,7 +15,11 @@ from app.modules.closet.closet_service import (
     update_user_closet_item_media,
     upload_user_closet_item_image,
 )
-from app.modules.closet.closet_validation import ClothingItemMediaUpdate
+from app.modules.closet.closet_validation import (
+    ClosetItemVisionAnalyzeRequest,
+    ClosetItemVisionAnalyzeResponse,
+    ClothingItemMediaUpdate,
+)
 from app.schemas.common import (
     ClothingItemCreate,
     ClothingItemResponse,
@@ -131,3 +136,12 @@ def delete_closet_item_controller(
 ) -> ClothingItemResponse:
     item = delete_user_closet_item(db, user_id, item_id)
     return ClothingItemResponse.model_validate(item)
+
+
+def analyze_closet_item_vision_controller(
+    db: Session,
+    user_id: int,
+    item_id: int,
+    payload: ClosetItemVisionAnalyzeRequest,
+) -> ClosetItemVisionAnalyzeResponse:
+    return analyze_user_closet_item_image(db, user_id, item_id, payload)

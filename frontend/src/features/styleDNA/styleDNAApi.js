@@ -1,4 +1,8 @@
-import apiClient, { isRealBackendMode } from '../../services/api.js';
+import apiClient, {
+  extractApiError,
+  isMockApiMode,
+  isRealBackendMode,
+} from '../../services/api.js';
 import { AESTHETIC_MEDIA_BY_NAME } from './styleDNAConfig.js';
 
 /**
@@ -11,6 +15,7 @@ export const STYLE_DNA_ENDPOINTS = {
   STYLE_DNA_AESTHETICS:
     import.meta.env.VITE_STYLE_DNA_AESTHETICS_PATH || '/style-dna/aesthetics',
   AESTHETICS: import.meta.env.VITE_AESTHETICS_PATH || '/aesthetics',
+  BODY_ANALYSES: '/body-analyses',
 };
 
 const REAL_BACKEND = isRealBackendMode();
@@ -488,4 +493,97 @@ export async function saveStyleDnaRequest(draft, preservedAestheticIds = []) {
   const payload = buildStyleDnaPayload(draft, preservedAestheticIds);
   await apiClient.put(STYLE_DNA_ENDPOINTS.STYLE_DNA, payload);
   return getStyleDnaRequest();
+}
+
+export function supportsBodyAnalysis() {
+  return !isMockApiMode();
+}
+
+export async function listBodyAnalyses(params = {}) {
+  if (isMockApiMode()) {
+    throw new Error(
+      'Body analysis records are only available on the production backend.'
+    );
+  }
+  try {
+    const response = await apiClient.get(STYLE_DNA_ENDPOINTS.BODY_ANALYSES, {
+      params,
+    });
+    const data = response.data;
+    const items = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data)
+        ? data
+        : [];
+    return {
+      items,
+      count: typeof data?.count === 'number' ? data.count : items.length,
+      limit: typeof data?.limit === 'number' ? data.limit : items.length,
+      offset: typeof data?.offset === 'number' ? data.offset : 0,
+    };
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Failed to load body analysis records.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function createBodyAnalysis(payload) {
+  if (isMockApiMode()) {
+    throw new Error(
+      'Body analysis creation is only available on the production backend.'
+    );
+  }
+  try {
+    const response = await apiClient.post(
+      STYLE_DNA_ENDPOINTS.BODY_ANALYSES,
+      payload
+    );
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Failed to save body analysis record.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function updateBodyAnalysis(analysisId, payload) {
+  if (isMockApiMode()) {
+    throw new Error(
+      'Body analysis updates are only available on the production backend.'
+    );
+  }
+  try {
+    const response = await apiClient.patch(
+      `${STYLE_DNA_ENDPOINTS.BODY_ANALYSES}/${analysisId}`,
+      payload
+    );
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Failed to update body analysis record.'),
+      { cause: error }
+    );
+  }
+}
+
+export async function deleteBodyAnalysis(analysisId) {
+  if (isMockApiMode()) {
+    throw new Error(
+      'Body analysis deletion is only available on the production backend.'
+    );
+  }
+  try {
+    const response = await apiClient.delete(
+      `${STYLE_DNA_ENDPOINTS.BODY_ANALYSES}/${analysisId}`
+    );
+    return response.data;
+  } catch (error) {
+    throw new Error(
+      extractApiError(error, 'Failed to delete body analysis record.'),
+      { cause: error }
+    );
+  }
 }

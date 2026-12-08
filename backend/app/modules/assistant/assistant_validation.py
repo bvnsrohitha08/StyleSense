@@ -8,6 +8,14 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.common import ORMResponseSchema, StrictInputSchema
+from app.services.image_storage_service import MAX_IMAGE_REFERENCE_CHARS
+
+
+def _clean_optional_image(value: str | None) -> str | None:
+    if value is None:
+        return None
+    clean = value.strip()
+    return clean or None
 
 
 class ConversationCreateRequest(StrictInputSchema):
@@ -34,6 +42,7 @@ class AssistantMessageRequest(StrictInputSchema):
     """Validated payload for sending a user message inside an existing conversation."""
 
     message: str = Field(min_length=1, max_length=4000)
+    image_url: str | None = Field(default=None, max_length=MAX_IMAGE_REFERENCE_CHARS)
 
     @field_validator("message")
     @classmethod
@@ -42,6 +51,11 @@ class AssistantMessageRequest(StrictInputSchema):
         if not clean:
             raise ValueError("Message cannot be empty.")
         return clean
+
+    @field_validator("image_url")
+    @classmethod
+    def _normalize_image_url(cls, value: str | None) -> str | None:
+        return _clean_optional_image(value)
 
 
 class AssistantChatRequest(StrictInputSchema):
@@ -50,6 +64,7 @@ class AssistantChatRequest(StrictInputSchema):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: int | None = Field(default=None, ge=1)
     title: str | None = Field(default=None, max_length=200)
+    image_url: str | None = Field(default=None, max_length=MAX_IMAGE_REFERENCE_CHARS)
 
     @field_validator("message")
     @classmethod
@@ -58,6 +73,11 @@ class AssistantChatRequest(StrictInputSchema):
         if not clean:
             raise ValueError("Message cannot be empty.")
         return clean
+
+    @field_validator("image_url")
+    @classmethod
+    def _normalize_image_url(cls, value: str | None) -> str | None:
+        return _clean_optional_image(value)
 
 
 class AssistantMessageResponse(ORMResponseSchema):
@@ -86,6 +106,21 @@ class ConversationDetailResponse(ConversationResponse):
     messages: list[AssistantMessageResponse]
 
 
+class KnowledgeSourceResponse(BaseModel):
+    """Source attribution entry returned from the RAG AI service."""
+
+    title: str
+    source: str
+    chunk_index: int
+    score: float
+    source_title: str | None = None
+    publisher: str | None = None
+    source_license: str | None = None
+    license_url: str | None = None
+    accessed_at: str | None = None
+    provenance_type: str | None = None
+
+
 class RetrievedContextSummary(BaseModel):
     """Transparent summary of user-scoped context retrieved via RAG for a turn."""
 
@@ -112,4 +147,5 @@ class AssistantChatTurnResponse(BaseModel):
     model: str | None = None
     provider_status: str
     configuration_note: str | None = None
+    sources: list[KnowledgeSourceResponse] = Field(default_factory=list)
     retrieved_context: RetrievedContextSummary

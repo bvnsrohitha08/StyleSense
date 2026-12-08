@@ -340,10 +340,7 @@ try {
     else {
         $env:VITE_API_BASE_URL = "http://127.0.0.1:8000/api/v1"
 
-        Write-Warning (
-            "Real backend integration is incomplete. " +
-            "Some frontend features may not work."
-        )
+        Write-Notice "Frontend configured for Real FastAPI backend (:8000) and AI service (:8002)."
     }
 
     $env:VITE_ENABLE_DEV_AUTH_MOCK = "false"

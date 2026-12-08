@@ -1,4 +1,7 @@
-import apiClient from '../../services/api.js';
+import apiClient, {
+  extractApiError,
+  isMockApiMode,
+} from '../../services/api.js';
 import {
   BUDGET_LIMITS,
   COMFORT_OPTIONS,
@@ -367,4 +370,118 @@ export async function saveUserPreferencesBundleRequest(draft) {
   ]);
 
   return getUserPreferencesBundleRequest();
+}
+
+export function fromMinorUnits(amount) {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) {
+    return '';
+  }
+  if (isMockApiMode()) {
+    return String(amount);
+  }
+  const major = Number(amount) / 100;
+  return Number.isInteger(major) ? String(major) : major.toFixed(2);
+}
+
+export function toMinorUnits(majorInput) {
+  if (majorInput === '' || majorInput === null || majorInput === undefined) {
+    return null;
+  }
+  const parsed = Number(majorInput);
+  if (Number.isNaN(parsed) || parsed < 0) {
+    return null;
+  }
+  return isMockApiMode() ? Math.round(parsed) : Math.round(parsed * 100);
+}
+
+export function formatCurrencyValue(amount, currency = 'INR') {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) {
+    return 'Not specified';
+  }
+  const major = isMockApiMode() ? Number(amount) : Number(amount) / 100;
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: (currency || 'INR').toUpperCase(),
+      maximumFractionDigits: Number.isInteger(major) ? 0 : 2,
+    }).format(major);
+  } catch {
+    return `${(currency || 'INR').toUpperCase()} ${major.toFixed(2)}`;
+  }
+}
+
+export async function listBrands(params = {}) {
+  try {
+    return await getBrandsCatalogRequest(params);
+  } catch (error) {
+    throw new Error(extractApiError(error, 'Failed to load fashion brands.'), {
+      cause: error,
+    });
+  }
+}
+
+export async function getPreferences() {
+  try {
+    const response = await apiClient.get(PREFERENCES_ENDPOINTS.PREFERENCES);
+    return response.data;
+  } catch (error) {
+    if (error?.response?.status === 404) {
+      return null;
+    }
+    throw new Error(extractApiError(error, 'Failed to load preferences.'), {
+      cause: error,
+    });
+  }
+}
+
+export async function getPreferredBrands() {
+  try {
+    const response = await apiClient.get(PREFERENCES_ENDPOINTS.PREFERRED_BRANDS);
+    return Array.isArray(response.data) ? response.data : [];
+  } catch (error) {
+    if (error?.response?.status === 404) {
+      return [];
+    }
+    throw new Error(extractApiError(error, 'Failed to load preferred brands.'), {
+      cause: error,
+    });
+  }
+}
+
+export async function savePreferences({
+  preferred_fabrics = [],
+  preferred_fit = null,
+  comfort_preferences = {},
+  budget_min = null,
+  budget_max = null,
+  currency = 'INR',
+  brand_ids = null,
+}) {
+  try {
+    const prefResponse = await apiClient.put(PREFERENCES_ENDPOINTS.PREFERENCES, {
+      preferred_fabrics,
+      preferred_fit: preferred_fit || null,
+      comfort_preferences: comfort_preferences || {},
+      budget_min,
+      budget_max,
+      currency,
+    });
+    if (Array.isArray(brand_ids)) {
+      const brandsResponse = await apiClient.put(
+        PREFERENCES_ENDPOINTS.PREFERRED_BRANDS,
+        { brand_ids }
+      );
+      return {
+        ...prefResponse.data,
+        selected_brands: Array.isArray(brandsResponse.data)
+          ? brandsResponse.data
+          : [],
+      };
+    }
+    return prefResponse.data;
+  } catch (error) {
+    throw new Error(extractApiError(error, 'Failed to save preferences.'), {
+      cause: error,
+    });
+  }
 }

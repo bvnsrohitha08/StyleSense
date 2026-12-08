@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "dataset_id": "color_combinations",
+  "dataset_title": "Color coordination and personal preference",
+  "content_policy": "Research summaries retain study scope and limitations; color suggestions are options, not rules about skin, identity, or attractiveness.",
+  "source_metadata": [
+    {
+      "id": "gray-color-coordination-2014",
+      "title": "The Science of Style: In Fashion, Colors Should Match Only Moderately",
+      "authors": ["Kurt Gray", "Peter Schmitt", "Nina Strohminger", "Karim S. Kassam"],
+      "publisher": "PLOS ONE",
+      "published": "2014-07-17",
+      "url": "https://doi.org/10.1371/journal.pone.0102772",
+      "license": "Creative Commons Attribution License (CC BY)",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "provenance_type": "cc_by_4.0",
+      "accessed_at": "2026-12-07",
+      "limitations": "239 online participants rated controlled color palettes; the authors identify naturalistic settings as a future validation need. This is not a universal fashion law.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "perrett-clothing-color-2021",
+      "title": "Clothing Aesthetics: Consistent Colour Choices to Match Fair and Tanned Skin Tones",
+      "authors": ["David Ian Perrett", "Reiner Sprengelmeyer"],
+      "publisher": "i-Perception / SAGE",
+      "published": "2021-11-15",
+      "url": "https://doi.org/10.1177/20416695211053361",
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "provenance_type": "cc_by_4.0",
+      "accessed_at": "2026-12-07",
+      "limitations": "Exploratory experiments using 12 White women's faces and participant-selected simulated garment colors. Do not generalize its findings across populations or turn them into skin-tone rules.",
+      "review_status": "source_and_license_reviewed"
+    },
+    {
+      "id": "project-color-preferences",
+      "title": "StyleSense personal color preference guidance",
+      "authors": ["StyleSense AI project team"],
+      "publisher": "StyleSense project",
+      "published": "2026-12-07",
+      "url": "project://color-combinations/personal-preference",
+      "license": "Project-authored guidance; no third-party text reproduced; repository licensing terms apply",
+      "license_url": null,
+      "provenance_type": "project_authored",
+      "accessed_at": "2026-12-07",
+      "limitations": "Editorial styling guidance; color perception and preference vary by person, lighting, display, and culture.",
+      "review_status": "editorial_reviewed"
+    }
+  ],
+  "documents": [
+    {
+      "title": "Try moderate color coordination as one option",
+      "source_id": "gray-color-coordination-2014",
+      "tags": ["color", "coordination", "evidence-limited"],
+      "content": "Gray and colleagues found that controlled clothing color combinations rated as moderately coordinated were judged more favorably than the extremes in their participant sample. Use this as one palette experiment: keep a shared color, value, or saturation relationship while varying another element. The result does not prove a universal rule, and the authors note that real-world contexts need further study. A user who wants monochrome, high contrast, or clashing colors should receive that style."
+    },
+    {
+      "title": "Do not prescribe colors from skin tone",
+      "source_id": "perrett-clothing-color-2021",
+      "tags": ["color", "personalization", "study-limitations"],
+      "content": "Perrett and Sprengelmeyer studied observers choosing simulated clothing colors for a small set of fair- and tanned-skin White women's faces. Their findings are narrow and exploratory. They do not establish a reliable method for assigning clothing palettes to people of other skin tones, backgrounds, or individual tastes. Do not infer a seasonal color type or prescribe a color from an image. Ask which colors the user likes, then offer alternatives with different contrast or warmth."
+    },
+    {
+      "title": "Personal color choice overrides palette formulas",
+      "source_id": "project-color-preferences",
+      "tags": ["color", "accessibility", "preference"],
+      "content": "Color pairings are suggestions to explore, not pass-or-fail judgments. Ask for a preferred anchor color, desired contrast, and colors the user avoids. Describe the palette in plain language and account for lighting and screen variation. Never claim that a color makes a person objectively more attractive or that a skin tone requires particular colors."
+    }
+  ]
+}

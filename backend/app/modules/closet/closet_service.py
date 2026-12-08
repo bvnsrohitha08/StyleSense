@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import status
 from sqlalchemy.orm import Session
 
-from app.modules.closet.closet_validation import ClothingItemMediaUpdate
+from app.db.exceptions import InvalidDataError
+from app.modules.closet.closet_validation import (
+    ClosetItemVisionAnalyzeRequest,
+    ClosetItemVisionAnalyzeResponse,
+    ClosetVisionClothingItem,
+    ClothingItemMediaUpdate,
+)
 from app.modules.closet.models import ClothingItem
 from app.modules.closet.repository import (
     create_clothing_item,
@@ -16,8 +22,16 @@ from app.modules.closet.repository import (
     update_clothing_media,
 )
 from app.schemas.common import ClothingItemCreate, ClothingItemUpdate
+from app.services.ai_client_service import (
+    AIProviderInvocationError,
+    AIProviderNotConfiguredError,
+    AIProviderTimeoutError,
+    AIServiceClientProtocol,
+    get_ai_service_client,
+)
 from app.services.database_service import transaction_scope
 from app.services.image_storage_service import (
+    authorize_user_image_reference,
     delete_managed_clothing_image,
     fetch_managed_clothing_image_bytes,
     parse_managed_cloudinary_ref,
@@ -216,3 +230,74 @@ def delete_user_closet_item(db: Session, user_id: int, item_id: int) -> Clothing
         delete_managed_clothing_image(previous_image_url)
 
     return item
+
+
+def analyze_user_closet_item_image(
+    db: Session,
+    user_id: int,
+    item_id: int,
+    payload: ClosetItemVisionAnalyzeRequest,
+    *,
+    ai_client: AIServiceClientProtocol | None = None,
+) -> ClosetItemVisionAnalyzeResponse:
+    """Authorize an owned item image and invoke the standalone AI vision service."""
+    item = require_clothing_item(db, user_id, item_id, include_inactive=False)
+    candidate_url = payload.image_url if payload.image_url is not None else item.image_url
+    if not candidate_url:
+        raise InvalidDataError("Clothing item does not have an image_url to analyze.")
+
+    authorized_url = authorize_user_image_reference(db, user_id, candidate_url)
+    if not authorized_url:
+        raise InvalidDataError("A valid image_url is required for vision analysis.")
+
+    client = ai_client or get_ai_service_client()
+    if not client.is_configured():
+        raise APIError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI vision service is not configured.",
+            error_code="ai_service_not_configured",
+        )
+
+    try:
+        vision_res = client.analyze_vision(prompt=payload.prompt, image_url=authorized_url)
+    except AIProviderNotConfiguredError as exc:
+        raise APIError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI vision service is not configured.",
+            error_code="ai_service_not_configured",
+        ) from exc
+    except AIProviderTimeoutError as exc:
+        raise APIError(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="AI vision request timed out.",
+            error_code="ai_service_timeout",
+        ) from exc
+    except AIProviderInvocationError as exc:
+        raise APIError(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI vision service is temporarily unavailable.",
+            error_code="ai_service_unavailable",
+        ) from exc
+
+    saved = False
+    if payload.save_description:
+        with transaction_scope(db):
+            update_clothing_media(db, user_id, item_id, ai_description=vision_res.description)
+        saved = True
+
+    return ClosetItemVisionAnalyzeResponse(
+        item_id=item_id,
+        description=vision_res.description,
+        items=[
+            ClosetVisionClothingItem(
+                category=entry.category,
+                visible_color=entry.visible_color,
+                pattern=entry.pattern,
+                visible_details=entry.visible_details,
+            )
+            for entry in vision_res.items
+        ],
+        uncertainties=list(vision_res.uncertainties),
+        model=vision_res.model,
+        saved_to_item=saved,
+    )

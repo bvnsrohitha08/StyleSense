@@ -87,3 +87,13 @@ backend/instance/*
 
 # Prevent backend archive uploads
 /backend.zip
+
+# Local MLflow and fine-tuning artifacts
+mlruns/
+mlartifacts/
+ai-service/experiments/*/model/
+ai-service/experiments/*/mlruns/
+*.pt
+*.pth
+*.ckpt
+*.bin
