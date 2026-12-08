@@ -152,7 +152,11 @@ def generate_fashion_reply(
                     on_metrics=metrics_callback,
                 )
                 if metrics_callback is not None
-                else generate_text(messages, max_completion_tokens=500, reasoning_effort="low")
+                else generate_text(
+                    messages,
+                    max_completion_tokens=500,
+                    reasoning_effort="low",
+                )
             )
     except AIConfigurationError:
         raise

@@ -65,6 +65,17 @@ Start the AI service on its dedicated port:
 
 Liveness: `GET http://127.0.0.1:8002/health`.
 
+## Operational metrics
+
+Prometheus metrics are exposed at `GET /metrics`. This endpoint requires the
+same `X-AI-Service-Secret` header used by internal AI endpoints; configure the
+Prometheus scraper to send that server-side secret. It reports HTTP request
+counts, durations and in-progress requests, plus Groq inference request counts
+and durations, provider-reported prompt/completion tokens, and deterministic
+assistant policy overrides. AI metric labels are limited to operation, the
+configured model ID, outcome, and token type. User IDs, prompts, image URLs,
+wardrobe contents, and response text are never metric labels or metric values.
+
 ## Internal assistant endpoint
 
 `POST /assistant/chat` requires `X-AI-Service-Secret`. It accepts:

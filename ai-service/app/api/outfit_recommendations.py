@@ -1,8 +1,11 @@
 """Internal wardrobe recommendation endpoint; persistence remains in backend."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from functools import partial
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.llm.groq_client import AIConfigurationError
+from app.llm.model_registry import CHAT_MODEL
 from app.schemas.recommendations import OutfitRecommendationRequest, OutfitRecommendationResponse
 from app.security.service_auth import require_ai_service_secret
 from app.services.outfit_recommendation_service import (
@@ -18,9 +21,16 @@ router = APIRouter(prefix="/recommendations", tags=["Outfit recommendations"])
     response_model=OutfitRecommendationResponse,
     dependencies=[Depends(require_ai_service_secret)],
 )
-def generate_outfits(request: OutfitRecommendationRequest) -> OutfitRecommendationResponse:
+def generate_outfits(
+    request: OutfitRecommendationRequest,
+    http_request: Request,
+) -> OutfitRecommendationResponse:
     try:
-        return recommend_outfits(request)
+        record = http_request.app.state.record_provider_metrics
+        return recommend_outfits(
+            request,
+            metrics_callback=partial(record, "outfit_recommendation", CHAT_MODEL),
+        )
     except AIConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
