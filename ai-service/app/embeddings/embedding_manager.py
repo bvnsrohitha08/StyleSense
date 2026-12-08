@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
 
 import numpy as np
@@ -30,7 +31,12 @@ class EmbeddingManager:
                 f"but AI_EMBEDDING_DIMENSION is {AI_EMBEDDING_DIMENSION}."
             )
 
-        cache_dir = AI_SERVICE_ROOT / ".cache" / "fastembed"
+        configured_cache = os.getenv("FASTEMBED_CACHE_PATH", "").strip()
+        cache_dir = (
+            Path(configured_cache)
+            if configured_cache
+            else AI_SERVICE_ROOT / ".cache" / "fastembed"
+        )
         cache_dir.mkdir(parents=True, exist_ok=True)
         self._model = TextEmbedding(
             model_name=EMBEDDING_MODEL,
