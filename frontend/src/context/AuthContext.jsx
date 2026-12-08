@@ -5,7 +5,7 @@ import {
   useState,
 } from 'react';
 import { AuthContext } from './authContextObject.js';
-import { registerUnauthorizedHandler } from '../services/api.js';
+import { clearAccessToken, registerUnauthorizedHandler } from '../services/api.js';
 import {
   extractAuthError,
   getCurrentUserRequest,
@@ -23,14 +23,6 @@ export function AuthProvider({ children }) {
   const [sessionNotice, setSessionNotice] = useState('');
   const [isMockSession, setIsMockSession] = useState(false);
 
-  useEffect(() => {
-    return registerUnauthorizedHandler(() => {
-      setUser(null);
-      setIsMockSession(false);
-      setSessionNotice('Your session has expired. Please sign in again.');
-    });
-  }, []);
-
   const restoreSession = useCallback(async () => {
     setIsInitializing(true);
     try {
@@ -38,6 +30,7 @@ export function AuthProvider({ children }) {
       setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock && result.user));
     } catch {
+      // Unauthenticated or backend unavailable on initial check
       setUser(null);
       setIsMockSession(false);
     } finally {
@@ -71,24 +64,31 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    return registerUnauthorizedHandler(() => {
+      clearAccessToken();
+      setIsMockSession(false);
+      setUser((prev) => {
+        if (prev) {
+          setSessionNotice('Your session has expired. Please sign in again.');
+        }
+        return null;
+      });
+    });
+  }, []);
+
   const login = useCallback(async ({ email, password }) => {
     setAuthError('');
     setSessionNotice('');
     try {
       const result = await loginRequest({ email, password });
-      if (!result.user) {
-        const message =
-          'Sign in succeeded, but no user profile was returned by the server.';
-        setAuthError(message);
-        throw new Error(message);
-      }
-      setUser(result.user);
+      setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock));
       return result.user;
     } catch (error) {
       const message = extractAuthError(
         error,
-        'Unable to sign in right now. Please try again.'
+        'Unable to sign in with those credentials.'
       );
       setAuthError(message);
       throw new Error(message, { cause: error });
@@ -100,19 +100,13 @@ export function AuthProvider({ children }) {
     setSessionNotice('');
     try {
       const result = await registerRequest({ fullName, email, password });
-      if (!result.user) {
-        const message =
-          'Account creation succeeded, but no user profile was returned by the server.';
-        setAuthError(message);
-        throw new Error(message);
-      }
-      setUser(result.user);
+      setUser(result.user || null);
       setIsMockSession(Boolean(result.isMock));
       return result.user;
     } catch (error) {
       const message = extractAuthError(
         error,
-        'Unable to create your account right now. Please try again.'
+        'Unable to create your account right now.'
       );
       setAuthError(message);
       throw new Error(message, { cause: error });
@@ -128,7 +122,10 @@ export function AuthProvider({ children }) {
       }
       return result.user;
     } catch (error) {
-      const message = extractAuthError(error, 'Unable to update your profile.');
+      const message = extractAuthError(
+        error,
+        'Unable to update your profile.'
+      );
       setAuthError(message);
       throw new Error(message, { cause: error });
     }
@@ -142,18 +139,14 @@ export function AuthProvider({ children }) {
     } catch {
       // Clear local session state even if network call fails
     } finally {
+      clearAccessToken();
       setUser(null);
       setIsMockSession(false);
     }
   }, []);
 
-  const clearAuthError = useCallback(() => {
-    setAuthError('');
-  }, []);
-
-  const clearSessionNotice = useCallback(() => {
-    setSessionNotice('');
-  }, []);
+  const clearAuthError = useCallback(() => setAuthError(''), []);
+  const clearSessionNotice = useCallback(() => setSessionNotice(''), []);
 
   const value = useMemo(
     () => ({
@@ -162,7 +155,7 @@ export function AuthProvider({ children }) {
       isInitializing,
       authError,
       sessionNotice,
-      isMockMode: isDevAuthMockEnabled(),
+      isDevMockEnabled: isDevAuthMockEnabled(),
       isMockSession,
       login,
       register,
@@ -190,3 +183,5 @@ export function AuthProvider({ children }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
+export default AuthProvider;

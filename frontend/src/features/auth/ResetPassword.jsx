@@ -12,6 +12,7 @@ import {
   validateNewPassword,
 } from '../../utils/validators.js';
 import {
+  PASSWORD_RECOVERY_SUPPORTED,
   extractAuthError,
   resetPasswordRequest,
 } from './authApi.js';
@@ -46,7 +47,7 @@ function ResetPassword() {
   const passwordRequirements = getPasswordRequirements(passwordInput);
 
   const onSubmit = async (values) => {
-    if (isSubmitting || !resetToken) return;
+    if (isSubmitting || !resetToken || !PASSWORD_RECOVERY_SUPPORTED) return;
     setSubmitError('');
 
     try {
@@ -77,7 +78,25 @@ function ResetPassword() {
       backLabel="Back to sign in"
       backTo={ROUTES.LOGIN}
     >
-      {!resetToken ? (
+      {!PASSWORD_RECOVERY_SUPPORTED ? (
+        <div className="space-y-5">
+          <ErrorMessage
+            variant="info"
+            title="Password recovery unavailable"
+            message="Automated password reset links are not yet supported on this server. Please return to sign in or create a new account if needed."
+          />
+
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            fullWidth
+            onClick={() => navigate(ROUTES.LOGIN, { replace: true })}
+          >
+            Back to sign in
+          </Button>
+        </div>
+      ) : !resetToken ? (
         <div className="space-y-5">
           <ErrorMessage
             variant="warning"

@@ -1,26 +1,33 @@
 import apiClient, {
   extractApiError,
   isMockApiMode,
+  isRealBackendMode,
 } from '../../services/api.js';
 import { AESTHETIC_MEDIA_BY_NAME } from './styleDNAConfig.js';
 
 /**
- * Environment-aligned Style DNA & Aesthetics endpoints.
- * Real FastAPI backend uses separate /style-dna and /style-dna/aesthetics endpoints;
- * standalone Mock API combines aesthetic_ids directly on /style-dna.
+ * Style DNA & Aesthetics API endpoints.
+ * Defaults match the FastAPI backend (/api/v1/style-dna, /api/v1/style-dna/aesthetics, /api/v1/aesthetics)
+ * while preserving explicit opt-in Mock API compatibility.
  */
 export const STYLE_DNA_ENDPOINTS = {
   STYLE_DNA: import.meta.env.VITE_STYLE_DNA_PATH || '/style-dna',
-  STYLE_DNA_AESTHETICS: '/style-dna/aesthetics',
+  STYLE_DNA_AESTHETICS:
+    import.meta.env.VITE_STYLE_DNA_AESTHETICS_PATH || '/style-dna/aesthetics',
   AESTHETICS: import.meta.env.VITE_AESTHETICS_PATH || '/aesthetics',
   BODY_ANALYSES: '/body-analyses',
 };
 
+const REAL_BACKEND = isRealBackendMode();
+
+export const SUPPORTS_INDEPENDENT_AESTHETICS = REAL_BACKEND;
+
 export const STYLE_DNA_LIMITS = {
-  USER_TYPE_MAX: 60,
-  COLORS_MAX: 25,
-  DESCRIPTION_MAX: 600,
-  AESTHETICS_MAX: 20,
+  USER_TYPE_MAX: REAL_BACKEND ? 100 : 60,
+  COLORS_MAX: REAL_BACKEND ? 50 : 25,
+  COLOR_ITEM_MAX: 50,
+  DESCRIPTION_MAX: REAL_BACKEND ? 2000 : 600,
+  AESTHETICS_MAX: REAL_BACKEND ? 100 : 20,
 };
 
 export const AESTHETIC_PERSISTENCE_BOUNDARY = {
@@ -28,10 +35,6 @@ export const AESTHETIC_PERSISTENCE_BOUNDARY = {
   emptySelectionSupported: true,
   maxSelected: STYLE_DNA_LIMITS.AESTHETICS_MAX,
 };
-
-export function supportsBodyAnalysis() {
-  return !isMockApiMode();
-}
 
 function cleanStringList(values) {
   if (!Array.isArray(values)) return [];
@@ -63,35 +66,55 @@ function cleanIdList(values) {
   return result;
 }
 
-function normalizeCollection(data) {
-  if (Array.isArray(data)) {
-    return { items: data, count: data.length, limit: data.length, offset: 0 };
+function normalizeUserAestheticsList(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.items)
+      ? raw.items
+      : [];
+
+  const seen = new Set();
+  const normalized = [];
+
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = Number(entry.id);
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!Number.isInteger(id) || id < 1 || !name || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    normalized.push({
+      id,
+      name,
+      description:
+        typeof entry.description === 'string' ? entry.description.trim() : '',
+      image_url:
+        typeof entry.image_url === 'string' ? entry.image_url.trim() : null,
+    });
   }
-  const items = Array.isArray(data?.items) ? data.items : [];
-  return {
-    items,
-    count: typeof data?.count === 'number' ? data.count : items.length,
-    limit: typeof data?.limit === 'number' ? data.limit : items.length,
-    offset: typeof data?.offset === 'number' ? data.offset : 0,
-  };
+
+  return normalized;
 }
 
 export function normalizeStyleDna(raw) {
   const payload = raw && typeof raw === 'object' ? raw : {};
   const userType =
-    typeof payload.user_type === 'string' ? payload.user_type.trim() : '';
+    typeof payload.user_type === 'string' && payload.user_type.trim()
+      ? payload.user_type.trim()
+      : '';
 
   const preferredColors = cleanStringList(payload.preferred_colors);
   const styleDescription =
     typeof payload.style_description === 'string'
       ? payload.style_description.trim()
       : '';
-  const aesthetics = Array.isArray(payload.aesthetics) ? payload.aesthetics : [];
-  const explicitIds = cleanIdList(payload.aesthetic_ids);
+
+  const aesthetics = normalizeUserAestheticsList(payload.aesthetics);
   const aestheticIds =
-    explicitIds.length > 0
-      ? explicitIds
-      : cleanIdList(aesthetics.map((entry) => entry?.id));
+    Array.isArray(payload.aesthetic_ids) && payload.aesthetic_ids.length > 0
+      ? cleanIdList(payload.aesthetic_ids)
+      : cleanIdList(aesthetics.map((aes) => aes.id));
 
   const hasSavedProfile = Boolean(
     userType ||
@@ -105,7 +128,7 @@ export function normalizeStyleDna(raw) {
     (!userType || preferredColors.length === 0 || !styleDescription);
 
   return {
-    id: payload.id || null,
+    id: payload.id ?? null,
     userId: payload.user_id || '',
     userType,
     preferredColors,
@@ -113,6 +136,7 @@ export function normalizeStyleDna(raw) {
     aestheticIds,
     aesthetics,
     updatedAt: payload.updated_at || null,
+    hasStyleDnaRecord: Boolean(payload.id || userType || preferredColors.length > 0 || styleDescription),
     hasSavedProfile,
     isIncomplete,
   };
@@ -132,6 +156,8 @@ export function validateStyleDnaDraft(draft) {
 
   if (colors.length > STYLE_DNA_LIMITS.COLORS_MAX) {
     errors.preferredColors = `Select at most ${STYLE_DNA_LIMITS.COLORS_MAX} preferred colours.`;
+  } else if (colors.some((item) => item.length > STYLE_DNA_LIMITS.COLOR_ITEM_MAX)) {
+    errors.preferredColors = `Each colour name must be ${STYLE_DNA_LIMITS.COLOR_ITEM_MAX} characters or fewer.`;
   }
 
   if (description.length > STYLE_DNA_LIMITS.DESCRIPTION_MAX) {
@@ -142,18 +168,23 @@ export function validateStyleDnaDraft(draft) {
 }
 
 export function buildStyleDnaPayload(draft, preservedAestheticIds = []) {
-  const payload = {
-    user_type: (draft?.userType || '').trim() || null,
+  const basePayload = {
+    user_type: (draft?.userType || '').trim(),
     preferred_colors: cleanStringList(draft?.preferredColors).slice(
       0,
       STYLE_DNA_LIMITS.COLORS_MAX
     ),
-    style_description: (draft?.styleDescription || '').trim() || null,
+    style_description: (draft?.styleDescription || '').trim(),
   };
-  if (isMockApiMode()) {
-    payload.aesthetic_ids = cleanIdList(preservedAestheticIds);
+
+  if (!REAL_BACKEND) {
+    return {
+      ...basePayload,
+      aesthetic_ids: cleanIdList(preservedAestheticIds),
+    };
   }
-  return payload;
+
+  return basePayload;
 }
 
 function extractValidationDetail(detail) {
@@ -176,11 +207,17 @@ export function extractStyleDnaError(error, fallbackMessage) {
   const serverMessage =
     data?.message ||
     data?.error ||
-    extractValidationDetail(data?.detail) ||
-    extractValidationDetail(data?.errors);
+    extractValidationDetail(data?.errors) ||
+    extractValidationDetail(data?.detail);
 
+  if (status === 400) {
+    return serverMessage || 'Invalid request details. Please review and try again.';
+  }
   if (status === 401) {
     return 'Your session has expired. Please sign in again to manage your Style DNA.';
+  }
+  if (status === 403) {
+    return serverMessage || 'Your account does not have permission to manage Style DNA.';
   }
   if (status === 404) {
     return (
@@ -188,8 +225,17 @@ export function extractStyleDnaError(error, fallbackMessage) {
       'One or more referenced style selections could not be found.'
     );
   }
+  if (status === 409) {
+    return serverMessage || 'Your Style DNA update conflicted with an existing record.';
+  }
   if (status === 422 && serverMessage) {
     return serverMessage;
+  }
+  if (status >= 500) {
+    return (
+      serverMessage ||
+      'StyleSense is experiencing a temporary server issue. Please try again shortly.'
+    );
   }
   if (status && serverMessage) {
     return serverMessage;
@@ -200,7 +246,7 @@ export function extractStyleDnaError(error, fallbackMessage) {
   if (error.code === 'ERR_NETWORK' || !error.response) {
     return "We're having trouble connecting to StyleSense right now. Please try again in a moment.";
   }
-  return error.message || fallbackMessage;
+  return fallbackMessage;
 }
 
 export function resolveAestheticMedia(rawItem) {
@@ -220,6 +266,7 @@ export function resolveAestheticMedia(rawItem) {
       altText:
         curated?.altText ||
         `${name || 'Fashion aesthetic'} editorial outfit inspiration`,
+      objectPosition: curated?.objectPosition || '50% 10%',
       hasImage: true,
     };
   }
@@ -228,6 +275,7 @@ export function resolveAestheticMedia(rawItem) {
     return {
       imageUrl: curated.imageUrl,
       altText: curated.altText,
+      objectPosition: curated.objectPosition || '50% 10%',
       hasImage: true,
     };
   }
@@ -235,6 +283,7 @@ export function resolveAestheticMedia(rawItem) {
   return {
     imageUrl: '',
     altText: `${name || 'Fashion aesthetic'} inspiration preview`,
+    objectPosition: '50% 10%',
     hasImage: false,
   };
 }
@@ -269,17 +318,18 @@ export function normalizeAestheticsCatalog(raw) {
         typeof entry.image_url === 'string' ? entry.image_url.trim() : '',
       imageUrl: media.imageUrl,
       altText: media.altText,
+      objectPosition: media.objectPosition,
       hasImage: media.hasImage,
     });
   }
 
   return {
     items,
-    total:
-      typeof payload.total === 'number'
-        ? payload.total
-        : typeof payload.count === 'number'
-          ? payload.count
+    count:
+      typeof payload.count === 'number'
+        ? payload.count
+        : typeof payload.total === 'number'
+          ? payload.total
           : items.length,
     limit: typeof payload.limit === 'number' ? payload.limit : items.length,
     offset: typeof payload.offset === 'number' ? payload.offset : 0,
@@ -296,46 +346,45 @@ export async function getAestheticsCatalogRequest({
   return normalizeAestheticsCatalog(response.data);
 }
 
-export async function getStyleDnaRequest() {
-  if (isMockApiMode()) {
-    try {
-      const response = await apiClient.get(STYLE_DNA_ENDPOINTS.STYLE_DNA);
-      return normalizeStyleDna(response.data);
-    } catch (error) {
+async function fetchRealStyleDnaBundle() {
+  const styleDnaPromise = apiClient
+    .get(STYLE_DNA_ENDPOINTS.STYLE_DNA)
+    .then((res) => res.data)
+    .catch((error) => {
       if (error?.response?.status === 404) {
-        return normalizeStyleDna({});
+        // Real backend returns 404 when a newly registered user has not created Style DNA yet.
+        return {
+          user_type: null,
+          preferred_colors: [],
+          style_description: null,
+          updated_at: null,
+        };
       }
       throw error;
-    }
-  }
+    });
 
-  // Real FastAPI backend returns 404 before Style DNA creation and keeps aesthetics on /style-dna/aesthetics
-  const [dnaResult, aestheticsResult] = await Promise.all([
-    apiClient.get(STYLE_DNA_ENDPOINTS.STYLE_DNA).catch((error) => {
-      if (error?.response?.status === 404) {
-        return { data: {} };
-      }
-      throw error;
-    }),
-    apiClient.get(STYLE_DNA_ENDPOINTS.STYLE_DNA_AESTHETICS).catch((error) => {
-      if (error?.response?.status === 404) {
-        return { data: [] };
-      }
-      throw error;
-    }),
+  const aestheticsPromise = apiClient
+    .get(STYLE_DNA_ENDPOINTS.STYLE_DNA_AESTHETICS)
+    .then((res) => normalizeUserAestheticsList(res.data));
+
+  const [dnaData, userAesthetics] = await Promise.all([
+    styleDnaPromise,
+    aestheticsPromise,
   ]);
 
-  const dnaPayload =
-    dnaResult?.data && typeof dnaResult.data === 'object' ? dnaResult.data : {};
-  const selectedList = Array.isArray(aestheticsResult?.data)
-    ? aestheticsResult.data
-    : [];
-
   return normalizeStyleDna({
-    ...dnaPayload,
-    aesthetics: selectedList,
-    aesthetic_ids: selectedList.map((entry) => entry.id),
+    ...dnaData,
+    aesthetics: userAesthetics,
+    aesthetic_ids: userAesthetics.map((aes) => aes.id),
   });
+}
+
+export async function getStyleDnaRequest() {
+  if (REAL_BACKEND) {
+    return fetchRealStyleDnaBundle();
+  }
+  const response = await apiClient.get(STYLE_DNA_ENDPOINTS.STYLE_DNA);
+  return normalizeStyleDna(response.data);
 }
 
 function haveSameIdSet(left = [], right = []) {
@@ -354,41 +403,67 @@ export async function saveAestheticPreferencesRequest(draftAestheticIds = []) {
     throw validationErr;
   }
 
-  let savedSnapshot;
-
-  if (isMockApiMode()) {
-    const latestProfile = await getStyleDnaRequest();
-    if (!latestProfile.userType) {
-      const incompleteErr = new Error(
-        'Complete your Style DNA identity before saving fashion aesthetics.'
-      );
-      incompleteErr.code = 'STYLE_DNA_INCOMPLETE';
-      throw incompleteErr;
-    }
-
-    const payload = {
-      user_type: latestProfile.userType,
-      preferred_colors: cleanStringList(latestProfile.preferredColors).slice(
-        0,
-        STYLE_DNA_LIMITS.COLORS_MAX
-      ),
-      style_description: latestProfile.styleDescription || '',
-      aesthetic_ids: normalizedIds,
-    };
-    const putResponse = await apiClient.put(STYLE_DNA_ENDPOINTS.STYLE_DNA, payload);
-    savedSnapshot = normalizeStyleDna(putResponse?.data);
-  } else {
-    // Real backend manages user aesthetics independently via PUT /api/v1/style-dna/aesthetics
+  if (REAL_BACKEND) {
     const putResponse = await apiClient.put(
       STYLE_DNA_ENDPOINTS.STYLE_DNA_AESTHETICS,
       { aesthetic_ids: normalizedIds }
     );
-    const updatedList = Array.isArray(putResponse?.data) ? putResponse.data : [];
-    savedSnapshot = normalizeStyleDna({
-      aesthetics: updatedList,
-      aesthetic_ids: updatedList.map((entry) => entry.id),
-    });
+    const putAesthetics = normalizeUserAestheticsList(putResponse.data);
+
+    let verifiedAesthetics;
+    try {
+      const verifyResponse = await apiClient.get(
+        STYLE_DNA_ENDPOINTS.STYLE_DNA_AESTHETICS
+      );
+      verifiedAesthetics = normalizeUserAestheticsList(verifyResponse.data);
+    } catch (confirmError) {
+      const confirmErr = new Error(
+        'Your fashion aesthetics were saved, but we could not refresh your selections right away. Please refresh to confirm.'
+      );
+      confirmErr.code = 'CONFIRMATION_FAILED';
+      confirmErr.cause = confirmError;
+      confirmErr.savedProfile = normalizeStyleDna({
+        aesthetics: putAesthetics,
+        aesthetic_ids: putAesthetics.map((aes) => aes.id),
+      });
+      throw confirmErr;
+    }
+
+    const verifiedIds = verifiedAesthetics.map((aes) => aes.id);
+    if (!haveSameIdSet(verifiedIds, normalizedIds)) {
+      const mismatchErr = new Error(
+        'Saved aesthetics returned from StyleSense did not match your selection. Please refresh and try again.'
+      );
+      mismatchErr.code = 'UNEXPECTED_RESPONSE';
+      throw mismatchErr;
+    }
+
+    return getStyleDnaRequest();
   }
+
+  // Explicit Mock API compatibility path when VITE_API_BASE_URL points to mock-api
+  const latestProfile = await getStyleDnaRequest();
+
+  if (!latestProfile.userType) {
+    const incompleteErr = new Error(
+      'Complete your Style DNA identity before saving fashion aesthetics.'
+    );
+    incompleteErr.code = 'STYLE_DNA_INCOMPLETE';
+    throw incompleteErr;
+  }
+
+  const payload = {
+    user_type: latestProfile.userType,
+    preferred_colors: cleanStringList(latestProfile.preferredColors).slice(
+      0,
+      STYLE_DNA_LIMITS.COLORS_MAX
+    ),
+    style_description: latestProfile.styleDescription || '',
+    aesthetic_ids: normalizedIds,
+  };
+
+  const putResponse = await apiClient.put(STYLE_DNA_ENDPOINTS.STYLE_DNA, payload);
+  const putNormalized = normalizeStyleDna(putResponse?.data);
 
   let verifiedProfile;
   try {
@@ -399,7 +474,7 @@ export async function saveAestheticPreferencesRequest(draftAestheticIds = []) {
     );
     confirmErr.code = 'CONFIRMATION_FAILED';
     confirmErr.cause = confirmError;
-    confirmErr.savedProfile = savedSnapshot;
+    confirmErr.savedProfile = putNormalized;
     throw confirmErr;
   }
 
@@ -420,6 +495,10 @@ export async function saveStyleDnaRequest(draft, preservedAestheticIds = []) {
   return getStyleDnaRequest();
 }
 
+export function supportsBodyAnalysis() {
+  return !isMockApiMode();
+}
+
 export async function listBodyAnalyses(params = {}) {
   if (isMockApiMode()) {
     throw new Error(
@@ -430,7 +509,18 @@ export async function listBodyAnalyses(params = {}) {
     const response = await apiClient.get(STYLE_DNA_ENDPOINTS.BODY_ANALYSES, {
       params,
     });
-    return normalizeCollection(response.data);
+    const data = response.data;
+    const items = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data)
+        ? data
+        : [];
+    return {
+      items,
+      count: typeof data?.count === 'number' ? data.count : items.length,
+      limit: typeof data?.limit === 'number' ? data.limit : items.length,
+      offset: typeof data?.offset === 'number' ? data.offset : 0,
+    };
   } catch (error) {
     throw new Error(
       extractApiError(error, 'Failed to load body analysis records.'),

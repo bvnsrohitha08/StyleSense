@@ -1,76 +1,124 @@
 import axios from 'axios';
 
-const API_BASE_URL =
+const RAW_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1';
 
-const ACCESS_TOKEN_STORAGE_KEY = 'stylesense_access_token';
+const API_BASE_URL = String(RAW_BASE_URL).replace(/\/+$/, '');
 
-/**
- * Explicit separation between real Bearer JWT backend (/api/v1) and
- * standalone development Mock API (/api cookie transport).
- */
 export function isMockApiMode() {
   const forcedMode = (import.meta.env.VITE_AUTH_MODE || '').trim().toLowerCase();
   if (forcedMode === 'cookie') return true;
   if (forcedMode === 'bearer') return false;
-  const normalized = String(API_BASE_URL).trim().replace(/\/+$/, '');
-  return normalized.endsWith('/api') && !normalized.endsWith('/api/v1');
+  return (
+    (API_BASE_URL.endsWith('/api') && !API_BASE_URL.endsWith('/api/v1')) ||
+    API_BASE_URL.includes(':8001')
+  );
+}
+
+export function isRealBackendMode() {
+  return !isMockApiMode();
+}
+
+const SESSION_STORAGE_KEY = 'stylesense.auth.session';
+const LEGACY_TOKEN_STORAGE_KEY = 'stylesense_access_token';
+let inMemoryAccessToken = null;
+let inMemoryExpiresAt = null;
+
+function readSessionStorage() {
+  if (typeof window === 'undefined' || !window.sessionStorage) return null;
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
+        return {
+          token: parsed.token.trim(),
+          expiresAt:
+            typeof parsed.expiresAt === 'number' ? parsed.expiresAt : null,
+        };
+      }
+    }
+    const legacy = window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY);
+    if (legacy && legacy.trim()) {
+      return { token: legacy.trim(), expiresAt: null };
+    }
+  } catch {
+    // Ignore storage read failures in private/restricted contexts
+  }
+  return null;
+}
+
+export function clearAccessToken() {
+  inMemoryAccessToken = null;
+  inMemoryExpiresAt = null;
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore storage removal errors
+    }
+  }
+}
+
+export function setAccessToken(token, expiresInSeconds) {
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  if (!cleanToken) {
+    clearAccessToken();
+    return;
+  }
+  const ttlSeconds = Number(expiresInSeconds);
+  const expiresAt =
+    Number.isFinite(ttlSeconds) && ttlSeconds > 0
+      ? Date.now() + ttlSeconds * 1000
+      : null;
+
+  inMemoryAccessToken = cleanToken;
+  inMemoryExpiresAt = expiresAt;
+
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ token: cleanToken, expiresAt })
+      );
+      window.sessionStorage.setItem(LEGACY_TOKEN_STORAGE_KEY, cleanToken);
+    } catch {
+      // Fall back to in-memory token if sessionStorage is unavailable
+    }
+  }
+}
+
+export function getAccessToken() {
+  if (!inMemoryAccessToken) {
+    const stored = readSessionStorage();
+    if (stored) {
+      inMemoryAccessToken = stored.token;
+      inMemoryExpiresAt = stored.expiresAt;
+    }
+  }
+
+  if (inMemoryExpiresAt && Date.now() >= inMemoryExpiresAt) {
+    clearAccessToken();
+    return null;
+  }
+
+  return inMemoryAccessToken;
 }
 
 export function getStoredAccessToken() {
-  if (typeof window === 'undefined' || isMockApiMode()) return '';
-  try {
-    return window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
+  if (isMockApiMode()) return '';
+  return getAccessToken() || '';
 }
 
 export function setStoredAccessToken(token) {
-  if (typeof window === 'undefined' || isMockApiMode()) return;
-  try {
-    if (token) {
-      window.sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
-    } else {
-      window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage unavailability
-  }
+  if (isMockApiMode()) return;
+  setAccessToken(token);
 }
 
 export function clearStoredAccessToken() {
-  setStoredAccessToken('');
+  clearAccessToken();
 }
-
-let unauthorizedHandler = null;
-
-export function registerUnauthorizedHandler(handler) {
-  unauthorizedHandler = typeof handler === 'function' ? handler : null;
-  return () => {
-    if (unauthorizedHandler === handler) {
-      unauthorizedHandler = null;
-    }
-  };
-}
-
-/**
- * Compatibility alias used by auth lifecycle components.
- */
-export function setUnauthorizedHandler(handler) {
-  unauthorizedHandler = typeof handler === 'function' ? handler : null;
-}
-
-const SKIP_EXPIRED_HANDLER_PATHS = [
-  '/auth/login',
-  '/auth/register',
-  '/auth/logout',
-  '/auth/profile',
-  '/auth/me',
-  '/auth/forgot-password',
-  '/auth/reset-password',
-  '/users/me',
-];
 
 export function extractApiError(
   error,
@@ -103,12 +151,44 @@ const apiClient = axios.create({
   },
 });
 
+let unauthorizedHandler = null;
+
+export function registerUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+  return () => {
+    if (unauthorizedHandler === handler) {
+      unauthorizedHandler = null;
+    }
+  };
+}
+
+/**
+ * Register a callback invoked when an authenticated request fails with HTTP 401
+ * outside explicit login/registration/bootstrap checks (e.g., expired session).
+ */
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+const SKIP_EXPIRED_HANDLER_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/logout',
+  '/auth/profile',
+  '/auth/me',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/users/me',
+];
+
 apiClient.interceptors.request.use((config) => {
   if (!isMockApiMode()) {
-    const token = getStoredAccessToken();
+    const token = getAccessToken();
     if (token) {
       config.headers = config.headers || {};
-      config.headers.Authorization = `Bearer ${token}`;
+      if (!config.headers.Authorization) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
     }
   }
   return config;
@@ -124,10 +204,11 @@ apiClient.interceptors.response.use(
     );
 
     if (status === 401 && !isAuthLifecycleRoute) {
-      if (!isMockApiMode()) {
-        clearStoredAccessToken();
+      const hadActiveToken = Boolean(getAccessToken()) || isMockApiMode();
+      clearAccessToken();
+      if (hadActiveToken && unauthorizedHandler) {
+        unauthorizedHandler(error);
       }
-      unauthorizedHandler?.(error);
     }
 
     return Promise.reject(error);

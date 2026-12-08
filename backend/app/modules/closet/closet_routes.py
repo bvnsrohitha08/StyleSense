@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Query, Request, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_current_active_user, get_db
@@ -12,6 +12,7 @@ from app.modules.closet.closet_controller import (
     create_closet_item_controller,
     delete_closet_item_controller,
     get_closet_item_controller,
+    get_closet_item_image_controller,
     list_closet_items_controller,
     update_closet_item_controller,
     update_closet_item_media_controller,
@@ -151,6 +152,31 @@ def update_my_closet_item_media(
 ) -> ClothingItemResponse:
     """Update the validated image URL and/or AI description on an owned wardrobe item."""
     return update_closet_item_media_controller(db, current_user.id, item_id, payload)
+
+
+@router.get(
+    "/{item_id}/image",
+    status_code=status.HTTP_200_OK,
+)
+def get_my_closet_item_image(
+    item_id: int = Path(..., ge=1),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Stream the authenticated owner's private clothing item image."""
+    image_bytes, media_type = get_closet_item_image_controller(
+        db,
+        current_user.id,
+        item_id,
+    )
+    return Response(
+        content=image_bytes,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post(

@@ -8,26 +8,25 @@ import {
   Edit3,
   Fingerprint,
   RefreshCw,
-  ShieldCheck,
-  Trash2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
-import Input from '../../components/common/Input.jsx';
 import Loader from '../../components/common/Loader.jsx';
 import Skeleton from '../../components/common/Skeleton.jsx';
-import { ROUTES } from '../../utils/constants.js';
+import { getUserPreferencesBundleRequest } from '../preferences/preferencesApi.js';
 import {
-  createBodyAnalysis,
-  deleteBodyAnalysis,
+  formatBudgetRangeLabel,
+  formatComfortLabels,
+  formatFabricLabel,
+  formatFitLabel,
+} from '../preferences/preferencesConfig.js';
+import {
   extractStyleDnaError,
   getStyleDnaRequest,
-  listBodyAnalyses,
-  supportsBodyAnalysis,
-  updateBodyAnalysis,
 } from './styleDNAApi.js';
 import {
   COLOR_PALETTE_OPTIONS,
@@ -35,6 +34,7 @@ import {
   formatColorDisplayLabel,
 } from './styleDNAConfig.js';
 import StyleQuiz from './StyleQuiz.jsx';
+import { ROUTES } from '../../utils/constants.js';
 
 function getSwatchHex(colorName) {
   const found = COLOR_PALETTE_OPTIONS.find(
@@ -68,9 +68,8 @@ function StyleDNA() {
   const [profile, setProfile] = useState(
     () => initialRouteState?.verifiedProfile || null
   );
-  const [isLoading, setIsLoading] = useState(
-    () => !initialRouteState?.verifiedProfile
-  );
+  const [preferences, setPreferences] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [mode, setMode] = useState('intro'); // 'intro' | 'quiz'
   const [quizInitialStep, setQuizInitialStep] = useState(0);
@@ -83,17 +82,6 @@ function StyleDNA() {
           }
         : null
   );
-
-  const bodySupported = supportsBodyAnalysis();
-  const [bodyAnalyses, setBodyAnalyses] = useState([]);
-  const [bodyLoading, setBodyLoading] = useState(bodySupported);
-  const [savingBody, setSavingBody] = useState(false);
-  const [bodyError, setBodyError] = useState('');
-  const [bodySuccess, setBodySuccess] = useState('');
-  const [bodyFitFocus, setBodyFitFocus] = useState('');
-  const [bodyImageUrl, setBodyImageUrl] = useState('');
-  const [bodySummaryText, setBodySummaryText] = useState('');
-  const [bodyConsentChecked, setBodyConsentChecked] = useState(false);
 
   useEffect(() => {
     if (
@@ -131,55 +119,64 @@ function StyleDNA() {
   const loadStyleDna = useCallback(async () => {
     setIsLoading(true);
     setLoadError('');
-    try {
-      const data = await getStyleDnaRequest();
-      setProfile(data);
-    } catch (error) {
+    const [dnaResult, prefsResult] = await Promise.allSettled([
+      getStyleDnaRequest(),
+      getUserPreferencesBundleRequest(),
+    ]);
+
+    if (dnaResult.status === 'fulfilled') {
+      setProfile(dnaResult.value);
+    } else {
       setLoadError(
         extractStyleDnaError(
-          error,
+          dnaResult.reason,
           'Unable to load your Style DNA profile right now.'
         )
       );
-    } finally {
-      setIsLoading(false);
     }
+
+    if (prefsResult.status === 'fulfilled') {
+      setPreferences(prefsResult.value);
+    } else {
+      setPreferences(null);
+    }
+
+    setIsLoading(false);
   }, []);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      try {
-        const [dnaData, bodyResult] = await Promise.all([
-          getStyleDnaRequest(),
-          bodySupported
-            ? listBodyAnalyses({ limit: 20 }).catch(() => ({ items: [] }))
-            : Promise.resolve({ items: [] }),
-        ]);
-        if (active) {
-          setProfile(dnaData);
-          setBodyAnalyses(bodyResult.items || []);
-        }
-      } catch (error) {
-        if (active) {
-          setLoadError(
-            extractStyleDnaError(
-              error,
-              'Unable to load your Style DNA profile right now.'
-            )
-          );
-        }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-          setBodyLoading(false);
-        }
+      const [dnaResult, prefsResult] = await Promise.allSettled([
+        getStyleDnaRequest(),
+        getUserPreferencesBundleRequest(),
+      ]);
+
+      if (!active) return;
+
+      if (dnaResult.status === 'fulfilled') {
+        setProfile(dnaResult.value);
+      } else {
+        setLoadError(
+          extractStyleDnaError(
+            dnaResult.reason,
+            'Unable to load your Style DNA profile right now.'
+          )
+        );
       }
+
+      if (prefsResult.status === 'fulfilled') {
+        setPreferences(prefsResult.value);
+      } else {
+        setPreferences(null);
+      }
+
+      setIsLoading(false);
     })();
     return () => {
       active = false;
     };
-  }, [bodySupported]);
+  }, []);
 
   const handleOpenQuiz = (stepIndex = 0) => {
     setSaveSuccessNotice(null);
@@ -195,76 +192,6 @@ function StyleDNA() {
       message: 'Your Style DNA has been saved to your account.',
       placement: 'top',
     });
-  };
-
-  const handleCreateBodyAnalysis = async (e) => {
-    e.preventDefault();
-    if (!bodySupported) return;
-    setBodyError('');
-    setBodySuccess('');
-
-    const cleanUrl = bodyImageUrl.trim();
-    const cleanSummary = bodySummaryText.trim();
-    const cleanFit = bodyFitFocus.trim();
-
-    if (!cleanSummary && !cleanUrl && !cleanFit) {
-      setBodyError(
-        'Provide proportion notes, fit guidance, or an authorized image URL.'
-      );
-      return;
-    }
-    if (cleanUrl && !bodyConsentChecked) {
-      setBodyError(
-        'Explicit consent confirmation is required when attaching a body analysis image URL.'
-      );
-      return;
-    }
-
-    setSavingBody(true);
-    try {
-      const created = await createBodyAnalysis({
-        image_url: cleanUrl || null,
-        proportion_summary: cleanFit ? { silhouette_focus: cleanFit } : null,
-        analysis_description: cleanSummary || null,
-        user_confirmed: bodyConsentChecked,
-        consent_at: bodyConsentChecked ? new Date().toISOString() : null,
-      });
-      setBodyAnalyses((prev) => [created, ...prev]);
-      setBodyImageUrl('');
-      setBodySummaryText('');
-      setBodyFitFocus('');
-      setBodyConsentChecked(false);
-      setBodySuccess('Consent-based body proportion record saved.');
-    } catch (err) {
-      setBodyError(err.message || 'Failed to save body analysis record.');
-    } finally {
-      setSavingBody(false);
-    }
-  };
-
-  const handleToggleConfirmBody = async (record) => {
-    setBodyError('');
-    try {
-      const updated = await updateBodyAnalysis(record.id, {
-        user_confirmed: !record.user_confirmed,
-      });
-      setBodyAnalyses((prev) =>
-        prev.map((item) => (item.id === record.id ? updated : item))
-      );
-    } catch (err) {
-      setBodyError(err.message || 'Failed to update confirmation status.');
-    }
-  };
-
-  const handleDeleteBody = async (analysisId) => {
-    setBodyError('');
-    try {
-      await deleteBodyAnalysis(analysisId);
-      setBodyAnalyses((prev) => prev.filter((item) => item.id !== analysisId));
-      setBodySuccess('Body proportion record deleted.');
-    } catch (err) {
-      setBodyError(err.message || 'Failed to delete body analysis record.');
-    }
   };
 
   if (isLoading) {
@@ -322,8 +249,18 @@ function StyleDNA() {
   }
 
   const hasSavedProfile = Boolean(profile?.hasSavedProfile);
+  const hasSavedPreferences = Boolean(preferences?.hasSavedPreferences);
   const isIncomplete = Boolean(profile?.isIncomplete);
   const formattedUpdated = formatUpdatedAt(profile?.updatedAt);
+  const budgetSummaryLabel = preferences
+    ? formatBudgetRangeLabel(
+        preferences.budgetMinRupees,
+        preferences.budgetMaxRupees
+      )
+    : '';
+  const comfortSummaryLabels = preferences
+    ? formatComfortLabels(preferences.comfortKeys)
+    : [];
 
   const primaryCtaLabel = !hasSavedProfile
     ? 'Begin Style DNA'
@@ -575,29 +512,165 @@ function StyleDNA() {
                     </div>
                   ) : (
                     <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-                      No fashion aesthetics selected yet. Explore curated styles to
-                      discover looks that fit you.
+                      No fashion aesthetics selected yet. Explore curated styles to discover looks that fit you.
                     </p>
                   )}
                 </div>
               </div>
             </div>
+
+            {/* Integrated Brands & Comfort Preferences Summary */}
+            <div className="rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Brands &amp; Comfort Preferences
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<SlidersHorizontal size={14} />}
+                  onClick={() => navigate(ROUTES.PREFERENCES)}
+                >
+                  {hasSavedPreferences ? 'Edit Preferences' : 'Set Preferences'}
+                </Button>
+              </div>
+
+              {hasSavedPreferences ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[length:var(--text-small)]">
+                  {preferences.brands.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Preferred Brands
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.brands.map((brand) => (
+                          <Badge key={brand.id} variant="neutral" size="sm">
+                            {brand.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(preferences.preferredFit || budgetSummaryLabel) && (
+                    <div className="space-y-1">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Fit &amp; Budget
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.preferredFit && (
+                          <Badge variant="neutral" size="sm">
+                            {formatFitLabel(preferences.preferredFit)}
+                          </Badge>
+                        )}
+                        {budgetSummaryLabel && (
+                          <Badge variant="neutral" size="sm">
+                            {budgetSummaryLabel}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {(preferences.preferredFabrics.length > 0 || comfortSummaryLabels.length > 0) && (
+                    <div className="space-y-1 md:col-span-2">
+                      <span className="text-[length:var(--text-caption)] font-medium text-[var(--color-text-secondary)]">
+                        Fabrics &amp; Comfort
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preferences.preferredFabrics.map((fabric) => (
+                          <Badge key={fabric} variant="neutral" size="sm">
+                            {formatFabricLabel(fabric)}
+                          </Badge>
+                        ))}
+                        {comfortSummaryLabels.map((label) => (
+                          <Badge key={label} variant="primary" size="sm">
+                            {label}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+                  No brand, fit, fabric, comfort, or INR budget preferences saved yet. Personalize your wardrobe comfort tolerances anytime.
+                </p>
+              )}
+            </div>
           </Card>
         ) : (
-          <EmptyState
-            icon={<Fingerprint size={22} />}
-            title="No Style DNA saved yet"
-            description="Complete the short interactive questionnaire to record your wardrobe identity, colour palette, and styling direction, or browse our visual fashion aesthetics gallery."
-            primaryAction={{
-              label: 'Start questionnaire',
-              onClick: () => handleOpenQuiz(0),
-            }}
-            secondaryAction={{
-              label: 'Explore Fashion Aesthetics',
-              icon: <Compass size={16} />,
-              onClick: () => navigate(ROUTES.STYLE_DNA_AESTHETICS),
-            }}
-          />
+          <div className="space-y-4">
+            <EmptyState
+              icon={<Fingerprint size={22} />}
+              title="No Style DNA saved yet"
+              description="Complete the short interactive questionnaire to record your wardrobe identity, colour palette, and styling direction, or browse our visual fashion aesthetics gallery."
+              primaryAction={{
+                label: 'Start questionnaire',
+                onClick: () => handleOpenQuiz(0),
+              }}
+              secondaryAction={{
+                label: 'Explore Fashion Aesthetics',
+                icon: <Compass size={16} />,
+                onClick: () => navigate(ROUTES.STYLE_DNA_AESTHETICS),
+              }}
+            />
+
+            <Card surface="surface" padding="none" bordered className="p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+                    Brands &amp; Comfort Preferences
+                  </p>
+                  <h3 className="font-heading text-[length:var(--text-h4)] text-[var(--color-text-primary)]">
+                    {hasSavedPreferences
+                      ? 'Saved comfort & brand profile'
+                      : 'Add your preferred brands, fits, fabrics, and INR budget'}
+                  </h3>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<SlidersHorizontal size={14} />}
+                  onClick={() => navigate(ROUTES.PREFERENCES)}
+                >
+                  {hasSavedPreferences ? 'Edit Preferences' : 'Manage Preferences'}
+                </Button>
+              </div>
+
+              {hasSavedPreferences && (
+                <div className="flex flex-wrap gap-1.5">
+                  {preferences.brands.map((brand) => (
+                    <Badge key={brand.id} variant="neutral" size="sm">
+                      {brand.name}
+                    </Badge>
+                  ))}
+                  {preferences.preferredFit && (
+                    <Badge variant="neutral" size="sm">
+                      {formatFitLabel(preferences.preferredFit)}
+                    </Badge>
+                  )}
+                  {preferences.preferredFabrics.map((fabric) => (
+                    <Badge key={fabric} variant="neutral" size="sm">
+                      {formatFabricLabel(fabric)}
+                    </Badge>
+                  ))}
+                  {comfortSummaryLabels.map((label) => (
+                    <Badge key={label} variant="primary" size="sm">
+                      {label}
+                    </Badge>
+                  ))}
+                  {budgetSummaryLabel && (
+                    <Badge variant="neutral" size="sm">
+                      {budgetSummaryLabel}
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </Card>
+          </div>
         )}
       </section>
 
@@ -622,8 +695,7 @@ function StyleDNA() {
                   Built step by step around you.
                 </h2>
                 <p className="text-[length:var(--text-small)] leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
-                  Each layer adds sharper context to your wardrobe without
-                  overwhelming forms.
+                  Each layer adds sharper context to your wardrobe without overwhelming forms.
                 </p>
               </div>
 
@@ -683,172 +755,6 @@ function StyleDNA() {
               })}
             </ol>
           </div>
-        </Card>
-      </section>
-
-      {/* D. Optional Consent-Based Proportion & Body Analysis (Production Backend) */}
-      <section aria-labelledby="body-analysis-heading">
-        <Card surface="surface" padding="md" bordered className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck size={18} className="text-[var(--color-primary)]" />
-              <h2
-                id="body-analysis-heading"
-                className="font-heading text-[length:var(--text-h3)] font-semibold"
-              >
-                Optional Proportion &amp; Body Analysis
-              </h2>
-            </div>
-            <Badge variant={bodySupported ? 'info' : 'warning'}>
-              {bodySupported ? 'Consent-Gated' : 'Production Backend Only'}
-            </Badge>
-          </div>
-
-          {bodyError && (
-            <ErrorMessage
-              variant="error"
-              title="Body proportion action failed"
-              message={bodyError}
-              dismissible
-              onDismiss={() => setBodyError('')}
-            />
-          )}
-          {bodySuccess && (
-            <ErrorMessage
-              variant="success"
-              title="Saved"
-              message={bodySuccess}
-              dismissible
-              onDismiss={() => setBodySuccess('')}
-            />
-          )}
-
-          {!bodySupported ? (
-            <ErrorMessage
-              variant="info"
-              title="Available on production backend"
-              message="Standalone mock mode does not store body analysis records. Connect to the FastAPI production backend to manage consent-gated proportion profiles."
-            />
-          ) : bodyLoading ? (
-            <Loader mode="inline" message="Loading proportion records..." />
-          ) : (
-            <div className="space-y-5">
-              <form
-                onSubmit={handleCreateBodyAnalysis}
-                className="grid gap-4 md:grid-cols-2"
-              >
-                <Input
-                  id="body-fit-focus"
-                  label="Proportion / Silhouette Note"
-                  placeholder="e.g., High-waisted trousers elongate legs"
-                  value={bodyFitFocus}
-                  onChange={(e) => setBodyFitFocus(e.target.value)}
-                />
-                <Input
-                  id="body-image-url"
-                  label="Authorized Image URL (Optional)"
-                  placeholder="https://res.cloudinary.com/..."
-                  value={bodyImageUrl}
-                  onChange={(e) => setBodyImageUrl(e.target.value)}
-                  helperText="Requires explicit consent confirmation below."
-                />
-                <div className="md:col-span-2">
-                  <label
-                    htmlFor="body-analysis-desc"
-                    className="mb-1.5 block text-[length:var(--text-small)] font-medium"
-                  >
-                    Styling &amp; Proportion Notes
-                  </label>
-                  <textarea
-                    id="body-analysis-desc"
-                    rows={2}
-                    value={bodySummaryText}
-                    onChange={(e) => setBodySummaryText(e.target.value)}
-                    placeholder="Optional fit guidance you approve for your personal stylist context."
-                    className="w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[length:var(--text-small)]"
-                  />
-                </div>
-                <div className="flex items-center gap-2 md:col-span-2">
-                  <input
-                    id="body-consent-checkbox"
-                    type="checkbox"
-                    checked={bodyConsentChecked}
-                    onChange={(e) => setBodyConsentChecked(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--color-primary)]"
-                  />
-                  <label
-                    htmlFor="body-consent-checkbox"
-                    className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]"
-                  >
-                    I explicitly consent to saving this proportion note for my
-                    private styling context and confirm its accuracy.
-                  </label>
-                </div>
-                <div className="md:col-span-2 flex justify-end">
-                  <Button type="submit" variant="secondary" loading={savingBody}>
-                    Add Proportion Record
-                  </Button>
-                </div>
-              </form>
-
-              {bodyAnalyses.length === 0 ? (
-                <EmptyState
-                  title="No body proportion records"
-                  description="Proportion profiles are strictly optional and only created with your confirmation."
-                />
-              ) : (
-                <div className="space-y-2.5">
-                  {bodyAnalyses.map((record) => (
-                    <div
-                      key={record.id}
-                      className="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-border)] p-3.5 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Badge
-                            variant={record.user_confirmed ? 'success' : 'warning'}
-                          >
-                            {record.user_confirmed
-                              ? 'User Confirmed'
-                              : 'Unconfirmed'}
-                          </Badge>
-                          {record.proportion_summary?.silhouette_focus && (
-                            <span className="text-[length:var(--text-small)] font-medium">
-                              {record.proportion_summary.silhouette_focus}
-                            </span>
-                          )}
-                        </div>
-                        {record.analysis_description && (
-                          <p className="text-[length:var(--text-caption)] text-[var(--color-text-secondary)]">
-                            {record.analysis_description}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleToggleConfirmBody(record)}
-                        >
-                          {record.user_confirmed ? 'Mark Unconfirmed' : 'Confirm'}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleDeleteBody(record.id)}
-                          leftIcon={<Trash2 size={14} />}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </Card>
       </section>
     </div>

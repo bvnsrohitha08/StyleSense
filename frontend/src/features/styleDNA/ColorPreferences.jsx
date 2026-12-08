@@ -58,8 +58,10 @@ function ColorPreferences({
       setLocalError('Enter a colour name before adding.');
       return;
     }
-    if (trimmed.length > 40) {
-      setLocalError('Custom colour name must be 40 characters or fewer.');
+    if (trimmed.length > STYLE_DNA_LIMITS.COLOR_ITEM_MAX) {
+      setLocalError(
+        `Custom colour name must be ${STYLE_DNA_LIMITS.COLOR_ITEM_MAX} characters or fewer.`
+      );
       return;
     }
     if (normalizedSet.has(trimmed.toLowerCase())) {
@@ -90,7 +92,8 @@ function ColorPreferences({
   const countLabel = `${selectedColors.length} ${
     selectedColors.length === 1 ? 'colour' : 'colours'
   } selected`;
-  const showLimitHint = selectedColors.length >= 20;
+  const showLimitHint =
+    selectedColors.length >= Math.max(STYLE_DNA_LIMITS.COLORS_MAX - 5, 1);
 
   return (
     <div className="space-y-4">

@@ -6,7 +6,7 @@ function AestheticsGallerySkeleton() {
     <div
       aria-busy="true"
       aria-label="Loading fashion aesthetics gallery"
-      className="mx-auto w-full max-w-[1080px] space-y-6"
+      className="mx-auto w-full max-w-[1240px] space-y-5"
     >
       <Card surface="surface" padding="md" bordered className="space-y-4">
         <Skeleton width="160px" height="20px" />
@@ -14,9 +14,9 @@ function AestheticsGallerySkeleton() {
         <Skeleton variant="text" lines={2} className="max-w-[56ch]" />
       </Card>
 
-      <div className="grid grid-cols-1 min-[375px]:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5 xl:gap-6">
         {Array.from({ length: 6 }).map((_, index) => (
-          <Skeleton key={index} variant="card" className="h-[320px]" />
+          <Skeleton key={index} variant="card" className="h-[280px] lg:h-[340px]" />
         ))}
       </div>
     </div>

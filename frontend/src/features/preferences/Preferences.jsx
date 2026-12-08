@@ -1,476 +1,649 @@
-import { useEffect, useState } from 'react';
-import { Check, Coins, Plus, SlidersHorizontal, Tag } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowDown, ArrowLeft, RefreshCw } from 'lucide-react';
 import Badge from '../../components/common/Badge.jsx';
 import Button from '../../components/common/Button.jsx';
 import Card from '../../components/common/Card.jsx';
-import EmptyState from '../../components/common/EmptyState.jsx';
 import ErrorMessage from '../../components/common/ErrorMessage.jsx';
-import Input from '../../components/common/Input.jsx';
-import Loader from '../../components/common/Loader.jsx';
-import { isMockApiMode } from '../../services/api.js';
+import Modal from '../../components/common/Modal.jsx';
+import Skeleton from '../../components/common/Skeleton.jsx';
+import { ROUTES } from '../../utils/constants.js';
+import BrandSelector from './BrandSelector.jsx';
+import BudgetSelector from './BudgetSelector.jsx';
+import ComfortSelector from './ComfortSelector.jsx';
+import FabricSelector from './FabricSelector.jsx';
+import PreferencesSummary from './PreferencesSummary.jsx';
 import {
-  formatCurrencyValue,
-  fromMinorUnits,
-  getPreferences,
-  getPreferredBrands,
-  listBrands,
-  savePreferences,
-  toMinorUnits,
+  PREFERENCES_LIMITS,
+  extractPreferencesError,
+  getBrandsCatalogRequest,
+  getUserPreferencesBundleRequest,
+  saveUserPreferencesBundleRequest,
 } from './preferencesApi.js';
 
-const SUGGESTED_FABRICS = [
-  'Cotton',
-  'Linen',
-  'Merino Wool',
-  'Silk',
-  'Denim',
-  'Tencel',
-  'Cashmere',
-  'Modal',
-];
+function areSetsEqual(left = [], right = []) {
+  if (left.length !== right.length) return false;
+  const rightSet = new Set(right);
+  return left.every((val) => rightSet.has(val));
+}
 
-const FIT_OPTIONS = [
-  { value: 'slim', label: 'Slim Fit' },
-  { value: 'tailored', label: 'Tailored' },
-  { value: 'regular', label: 'Regular Fit' },
-  { value: 'relaxed', label: 'Relaxed Fit' },
-  { value: 'oversized', label: 'Oversized' },
-];
+function normalizeBudgetFieldString(num) {
+  return num === null || num === undefined ? '' : String(num);
+}
 
-const COMFORT_FLAGS = [
-  { key: 'breathable', label: 'Prioritize breathable weaves' },
-  { key: 'stretch', label: 'Prefer slight stretch for movement' },
-  { key: 'low_maintenance', label: 'Low-wrinkle / easy care' },
-  { key: 'layer_friendly', label: 'Easy indoor-to-outdoor layering' },
-];
+function createDraftFromBundle(bundle) {
+  return {
+    brandIds: [...(bundle?.brandIds || [])],
+    preferredFit: bundle?.preferredFit || null,
+    preferredFabrics: [...(bundle?.preferredFabrics || [])],
+    comfortKeys: [...(bundle?.comfortKeys || [])],
+    comfortExtraFields: { ...(bundle?.comfortExtraFields || {}) },
+    budgetMinInput: normalizeBudgetFieldString(bundle?.budgetMinRupees),
+    budgetMaxInput: normalizeBudgetFieldString(bundle?.budgetMaxRupees),
+  };
+}
+
+function areDraftsEqual(persistedBundle, draft) {
+  if (!persistedBundle) return true;
+  const pMin = normalizeBudgetFieldString(persistedBundle.budgetMinRupees);
+  const pMax = normalizeBudgetFieldString(persistedBundle.budgetMaxRupees);
+  return (
+    areSetsEqual(persistedBundle.brandIds, draft.brandIds) &&
+    (persistedBundle.preferredFit || null) === (draft.preferredFit || null) &&
+    areSetsEqual(persistedBundle.preferredFabrics, draft.preferredFabrics) &&
+    areSetsEqual(persistedBundle.comfortKeys, draft.comfortKeys) &&
+    pMin === String(draft.budgetMinInput ?? '').trim() &&
+    pMax === String(draft.budgetMaxInput ?? '').trim()
+  );
+}
 
 function Preferences() {
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const navigate = useNavigate();
+  const summaryRef = useRef(null);
+  const saveInFlightRef = useRef(false);
+  const searchSeqRef = useRef(0);
 
-  const [brandsCatalog, setBrandsCatalog] = useState([]);
-  const [brandSearch, setBrandSearch] = useState('');
-  const [selectedBrandIds, setSelectedBrandIds] = useState([]);
+  const [allBrandsCatalog, setAllBrandsCatalog] = useState([]);
+  const [visibleBrands, setVisibleBrands] = useState([]);
+  const [brandMap, setBrandMap] = useState(() => new Map());
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const [preferredFabrics, setPreferredFabrics] = useState([]);
-  const [customFabric, setCustomFabric] = useState('');
-  const [preferredFit, setPreferredFit] = useState('');
-  const [comfortPrefs, setComfortPrefs] = useState({});
-  const [comfortNotes, setComfortNotes] = useState('');
-  const [budgetMinMajor, setBudgetMinMajor] = useState('');
-  const [budgetMaxMajor, setBudgetMaxMajor] = useState('');
-  const [currency, setCurrency] = useState('INR');
+  const [persistedBundle, setPersistedBundle] = useState(null);
+  const [draft, setDraft] = useState(() => createDraftFromBundle(null));
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSearchingBrands, setIsSearchingBrands] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [brandError, setBrandError] = useState('');
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [saveError, setSaveError] = useState(null);
+
+  const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [pendingNavPath, setPendingNavPath] = useState(null);
+
+  const mergeBrandsIntoMap = useCallback((brands = []) => {
+    if (!Array.isArray(brands) || brands.length === 0) return;
+    setBrandMap((prev) => {
+      const next = new Map(prev);
+      for (const brand of brands) {
+        if (brand?.id) next.set(brand.id, brand);
+      }
+      return next;
+    });
+  }, []);
+
+  const loadInitialData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError('');
+    setBrandError('');
+    setSaveError(null);
+
+    const [brandsResult, prefsResult] = await Promise.allSettled([
+      getBrandsCatalogRequest({ limit: 100 }),
+      getUserPreferencesBundleRequest(),
+    ]);
+
+    if (prefsResult.status === 'rejected') {
+      setLoadError(
+        extractPreferencesError(
+          prefsResult.reason,
+          "We're having trouble loading your preferences right now. Please try again."
+        )
+      );
+      setIsLoading(false);
+      return;
+    }
+
+    const bundle = prefsResult.value;
+    setPersistedBundle(bundle);
+    setDraft(createDraftFromBundle(bundle));
+    mergeBrandsIntoMap(bundle.brands);
+
+    if (brandsResult.status === 'fulfilled') {
+      const catalogItems = brandsResult.value?.items || [];
+      setAllBrandsCatalog(catalogItems);
+      setVisibleBrands(catalogItems);
+      mergeBrandsIntoMap(catalogItems);
+    } else {
+      setBrandError(
+        extractPreferencesError(
+          brandsResult.reason,
+          'Could not load the brand catalogue right now.'
+        )
+      );
+    }
+
+    setIsLoading(false);
+  }, [mergeBrandsIntoMap]);
 
   useEffect(() => {
     let active = true;
+    (async () => {
+      const [brandsResult, prefsResult] = await Promise.allSettled([
+        getBrandsCatalogRequest({ limit: 100 }),
+        getUserPreferencesBundleRequest(),
+      ]);
 
-    async function initPreferences() {
-      try {
-        const [prefs, catalog, preferredBrands] = await Promise.all([
-          getPreferences(),
-          listBrands({ limit: 100 }),
-          getPreferredBrands(),
-        ]);
-        if (!active) return;
+      if (!active) return;
 
-        setBrandsCatalog(catalog.items);
-        if (prefs) {
-          setPreferredFabrics(
-            Array.isArray(prefs.preferred_fabrics) ? prefs.preferred_fabrics : []
-          );
-          setPreferredFit(prefs.preferred_fit || '');
-          const rawComfort =
-            prefs.comfort_preferences && typeof prefs.comfort_preferences === 'object'
-              ? prefs.comfort_preferences
-              : {};
-          setComfortPrefs(rawComfort);
-          setComfortNotes(typeof rawComfort.notes === 'string' ? rawComfort.notes : '');
-          setBudgetMinMajor(fromMinorUnits(prefs.budget_min));
-          setBudgetMaxMajor(fromMinorUnits(prefs.budget_max));
-          setCurrency((prefs.currency || 'INR').toUpperCase());
-        }
-        setSelectedBrandIds(preferredBrands.map((brand) => brand.id));
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load your fashion preferences.');
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
+      if (prefsResult.status === 'rejected') {
+        setLoadError(
+          extractPreferencesError(
+            prefsResult.reason,
+            "We're having trouble loading your preferences right now. Please try again."
+          )
+        );
+        setIsLoading(false);
+        return;
       }
-    }
 
-    initPreferences();
+      const bundle = prefsResult.value;
+      setPersistedBundle(bundle);
+      setDraft(createDraftFromBundle(bundle));
+      mergeBrandsIntoMap(bundle.brands);
+
+      if (brandsResult.status === 'fulfilled') {
+        const catalogItems = brandsResult.value?.items || [];
+        setAllBrandsCatalog(catalogItems);
+        setVisibleBrands(catalogItems);
+        mergeBrandsIntoMap(catalogItems);
+      } else {
+        setBrandError(
+          extractPreferencesError(
+            brandsResult.reason,
+            'Could not load the brand catalogue right now.'
+          )
+        );
+      }
+
+      setIsLoading(false);
+    })();
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [mergeBrandsIntoMap]);
 
-  const toggleFabric = (fabric) => {
-    setPreferredFabrics((prev) => {
-      const exists = prev.some((f) => f.toLowerCase() === fabric.toLowerCase());
-      if (exists) {
-        return prev.filter((f) => f.toLowerCase() !== fabric.toLowerCase());
+  const handleSearchChange = useCallback(
+    (rawValue) => {
+      setSearchQuery(rawValue);
+      setBrandError('');
+      const trimmed = rawValue.trim();
+
+      const reqId = ++searchSeqRef.current;
+      if (!trimmed && allBrandsCatalog.length > 0) {
+        setIsSearchingBrands(false);
+        setVisibleBrands(allBrandsCatalog);
+        return;
       }
-      return [...prev, fabric];
-    });
-  };
 
-  const handleAddFabric = (e) => {
-    e.preventDefault();
-    const cleaned = customFabric.trim();
-    if (!cleaned) return;
-    if (!preferredFabrics.some((f) => f.toLowerCase() === cleaned.toLowerCase())) {
-      setPreferredFabrics((prev) => [...prev, cleaned]);
-    }
-    setCustomFabric('');
-  };
-
-  const toggleBrand = (brandId) => {
-    setSelectedBrandIds((prev) =>
-      prev.includes(brandId)
-        ? prev.filter((id) => id !== brandId)
-        : [...prev, brandId]
-    );
-  };
-
-  const toggleComfortFlag = (key) => {
-    setComfortPrefs((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  };
-
-  const handleSave = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
-
-    const minMinor = toMinorUnits(budgetMinMajor);
-    const maxMinor = toMinorUnits(budgetMaxMajor);
-    if (
-      budgetMinMajor !== '' &&
-      (minMinor === null || Number.isNaN(Number(budgetMinMajor)))
-    ) {
-      setError('Minimum budget must be a non-negative number.');
-      return;
-    }
-    if (
-      budgetMaxMajor !== '' &&
-      (maxMinor === null || Number.isNaN(Number(budgetMaxMajor)))
-    ) {
-      setError('Maximum budget must be a non-negative number.');
-      return;
-    }
-    if (minMinor !== null && maxMinor !== null && maxMinor < minMinor) {
-      setError('Maximum budget must be greater than or equal to minimum budget.');
-      return;
-    }
-
-    const cleanComfort = { ...comfortPrefs };
-    if (comfortNotes.trim()) {
-      cleanComfort.notes = comfortNotes.trim();
-    } else {
-      delete cleanComfort.notes;
-    }
-
-    setSaving(true);
-    try {
-      await savePreferences({
-        preferred_fabrics: preferredFabrics,
-        preferred_fit: preferredFit || null,
-        comfort_preferences: cleanComfort,
-        budget_min: minMinor,
-        budget_max: maxMinor,
-        currency,
-        brand_ids: selectedBrandIds,
-      });
-      setSuccess('Preferences and favorite brands saved.');
-    } catch (err) {
-      setError(err.message || 'Failed to save preferences.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const filteredBrands = brandsCatalog.filter((brand) =>
-    brand.name.toLowerCase().includes(brandSearch.trim().toLowerCase())
+      setIsSearchingBrands(true);
+      window.setTimeout(async () => {
+        if (reqId !== searchSeqRef.current) return;
+        try {
+          const data = await getBrandsCatalogRequest({
+            search: trimmed,
+            limit: 100,
+          });
+          if (reqId !== searchSeqRef.current) return;
+          const items = data?.items || [];
+          setVisibleBrands(items);
+          mergeBrandsIntoMap(items);
+        } catch (error) {
+          if (reqId !== searchSeqRef.current) return;
+          setBrandError(
+            extractPreferencesError(
+              error,
+              'Could not search brands right now. Please try again.'
+            )
+          );
+        } finally {
+          if (reqId === searchSeqRef.current) {
+            setIsSearchingBrands(false);
+          }
+        }
+      }, 180);
+    },
+    [allBrandsCatalog, mergeBrandsIntoMap]
   );
 
-  if (loading) {
-    return <Loader mode="section" message="Loading wardrobe preferences..." />;
+  const isDirty = useMemo(
+    () => !areDraftsEqual(persistedBundle, draft),
+    [draft, persistedBundle]
+  );
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  useEffect(() => {
+    if (!isDirty || isSaving) return undefined;
+
+    const handleNavigationClick = (event) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const anchor = event.target?.closest?.('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('#') || href.startsWith('http')) return;
+      if (href === ROUTES.PREFERENCES) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      setPendingNavPath(href);
+      setShowLeaveModal(true);
+    };
+
+    document.addEventListener('click', handleNavigationClick, true);
+    return () => document.removeEventListener('click', handleNavigationClick, true);
+  }, [isDirty, isSaving]);
+
+  const selectedBrands = useMemo(
+    () =>
+      draft.brandIds.map((id) => brandMap.get(id) || { id, name: `Brand #${id}` }),
+    [brandMap, draft.brandIds]
+  );
+
+  const handleToggleBrand = useCallback(
+    (brand) => {
+      if (saveInFlightRef.current || !brand?.id) return;
+      setSaveSuccess('');
+      setSaveError(null);
+      mergeBrandsIntoMap([brand]);
+      setDraft((prev) => {
+        const exists = prev.brandIds.includes(brand.id);
+        if (exists) {
+          return {
+            ...prev,
+            brandIds: prev.brandIds.filter((id) => id !== brand.id),
+          };
+        }
+        if (prev.brandIds.length >= PREFERENCES_LIMITS.BRANDS_MAX) {
+          return prev;
+        }
+        return {
+          ...prev,
+          brandIds: [...prev.brandIds, brand.id],
+        };
+      });
+    },
+    [mergeBrandsIntoMap]
+  );
+
+  const handleSelectFit = useCallback((nextFit) => {
+    if (saveInFlightRef.current) return;
+    setSaveSuccess('');
+    setSaveError(null);
+    setDraft((prev) => ({ ...prev, preferredFit: nextFit }));
+  }, []);
+
+  const handleToggleFabric = useCallback((fabricVal) => {
+    if (saveInFlightRef.current) return;
+    setSaveSuccess('');
+    setSaveError(null);
+    setDraft((prev) => {
+      const exists = prev.preferredFabrics.includes(fabricVal);
+      return {
+        ...prev,
+        preferredFabrics: exists
+          ? prev.preferredFabrics.filter((item) => item !== fabricVal)
+          : [...prev.preferredFabrics, fabricVal],
+      };
+    });
+  }, []);
+
+  const handleToggleComfort = useCallback((comfortKey) => {
+    if (saveInFlightRef.current) return;
+    setSaveSuccess('');
+    setSaveError(null);
+    setDraft((prev) => {
+      const exists = prev.comfortKeys.includes(comfortKey);
+      return {
+        ...prev,
+        comfortKeys: exists
+          ? prev.comfortKeys.filter((item) => item !== comfortKey)
+          : [...prev.comfortKeys, comfortKey],
+      };
+    });
+  }, []);
+
+  const handleChangeBudget = useCallback((nextMin, nextMax) => {
+    if (saveInFlightRef.current) return;
+    setSaveSuccess('');
+    setSaveError(null);
+    setDraft((prev) => ({
+      ...prev,
+      budgetMinInput: nextMin,
+      budgetMaxInput: nextMax,
+    }));
+  }, []);
+
+  const handleClearAll = useCallback(() => {
+    if (saveInFlightRef.current) return;
+    setSaveSuccess('');
+    setSaveError(null);
+    setDraft((prev) => ({
+      ...prev,
+      brandIds: [],
+      preferredFit: null,
+      preferredFabrics: [],
+      comfortKeys: [],
+      budgetMinInput: '',
+      budgetMaxInput: '',
+    }));
+  }, []);
+
+  const handleAttemptBackOrCancel = useCallback(() => {
+    if (saveInFlightRef.current) return;
+    if (isDirty) {
+      setPendingNavPath(ROUTES.STYLE_DNA);
+      setShowLeaveModal(true);
+      return;
+    }
+    navigate(ROUTES.STYLE_DNA);
+  }, [isDirty, navigate]);
+
+  const handleSave = useCallback(async () => {
+    if (saveInFlightRef.current || !isDirty) return;
+
+    saveInFlightRef.current = true;
+    setIsSaving(true);
+    setSaveError(null);
+    setSaveSuccess('');
+
+    try {
+      const verifiedBundle = await saveUserPreferencesBundleRequest(draft);
+      setPersistedBundle(verifiedBundle);
+      setDraft(createDraftFromBundle(verifiedBundle));
+      mergeBrandsIntoMap(verifiedBundle.brands);
+      setSaveSuccess(
+        'Your brand, fit, fabric, comfort, and budget preferences have been saved.'
+      );
+    } catch (error) {
+      setSaveError({
+        title: 'Could not save your preferences',
+        message:
+          error?.code === 'VALIDATION_ERROR'
+            ? error.message
+            : extractPreferencesError(
+                error,
+                "Your selections haven't been lost. Please try again."
+              ),
+        canRetry: error?.code !== 'VALIDATION_ERROR',
+      });
+    } finally {
+      saveInFlightRef.current = false;
+      setIsSaving(false);
+    }
+  }, [draft, isDirty, mergeBrandsIntoMap]);
+
+  const handleScrollToSummary = useCallback(() => {
+    const el = summaryRef.current;
+    if (!el) return;
+    const navOffset = window.innerWidth >= 768 ? 88 : 76;
+    const rect = el.getBoundingClientRect();
+    window.scrollTo({
+      top: Math.max(0, window.scrollY + rect.top - navOffset),
+      behavior: 'smooth',
+    });
+  }, []);
+
+  if (isLoading) {
+    return (
+      <div
+        aria-busy="true"
+        aria-label="Loading brands and comfort preferences"
+        className="mx-auto w-full max-w-[1240px] space-y-5"
+      >
+        <Card surface="surface" padding="md" bordered className="space-y-3">
+          <Skeleton width="180px" height="18px" />
+          <Skeleton width="300px" height="36px" className="max-w-full" />
+          <Skeleton variant="text" lines={2} className="max-w-[54ch]" />
+        </Card>
+        <Skeleton variant="card" className="h-[220px]" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Skeleton variant="card" className="h-[240px]" />
+          <Skeleton variant="card" className="h-[240px]" />
+        </div>
+      </div>
+    );
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
-            Wardrobe Calibration
-          </p>
-          <h1 className="font-heading text-[length:var(--text-h2)] font-semibold text-[var(--color-text-primary)]">
-            Brands, Fabrics &amp; Budget
-          </h1>
-          <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
-            Customize materials, fit silhouette, comfort priorities, and spending range.
-          </p>
-        </div>
-        <Badge variant="neutral">
-          {selectedBrandIds.length} favorite brands
-        </Badge>
-      </div>
-
-      {error && (
-        <ErrorMessage
-          variant="error"
-          title="Could not save preferences"
-          message={error}
-          onDismiss={() => setError('')}
-        />
-      )}
-      {success && (
-        <ErrorMessage
-          variant="success"
-          title="Preferences updated"
-          message={success}
-          onDismiss={() => setSuccess('')}
-        />
-      )}
-
-      <form onSubmit={handleSave} className="space-y-6">
-        <Card>
-          <div className="mb-4 flex items-center gap-2">
-            <SlidersHorizontal size={18} className="text-[var(--color-primary)]" />
-            <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-              Fabrics, Fit &amp; Comfort
-            </h2>
-          </div>
-
-          <div className="space-y-5">
-            <div>
-              <p className="mb-2 text-[length:var(--text-small)] font-medium">
-                Preferred Fabrics ({preferredFabrics.length})
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {Array.from(
-                  new Set([...SUGGESTED_FABRICS, ...preferredFabrics])
-                ).map((fabric) => {
-                  const selected = preferredFabrics.some(
-                    (item) => item.toLowerCase() === fabric.toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={fabric}
-                      type="button"
-                      onClick={() => toggleFabric(fabric)}
-                      className={[
-                        'inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-3 py-1.5 text-[length:var(--text-caption)] font-medium transition-colors',
-                        selected
-                          ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-text-on-primary)]'
-                          : 'border-[var(--color-border-strong)] bg-[var(--color-surface)] hover:bg-[var(--color-accent)]',
-                      ].join(' ')}
-                    >
-                      {selected && <Check size={12} />}
-                      <span>{fabric}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-3 flex max-w-sm gap-2">
-                <Input
-                  id="custom-fabric-input"
-                  placeholder="Add fabric (e.g., Khadi)"
-                  value={customFabric}
-                  onChange={(e) => setCustomFabric(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      handleAddFabric(e);
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleAddFabric}
-                  leftIcon={<Plus size={15} />}
-                >
-                  Add
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="preferred-fit"
-                  className="mb-1.5 block text-[length:var(--text-small)] font-medium"
-                >
-                  Preferred Fit
-                </label>
-                <select
-                  id="preferred-fit"
-                  value={preferredFit}
-                  onChange={(e) => setPreferredFit(e.target.value)}
-                  className="h-10 w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[length:var(--text-small)]"
-                >
-                  <option value="">No specific preference</option>
-                  {FIT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <Input
-                id="comfort-notes"
-                label="Additional Comfort Notes"
-                placeholder="e.g., Avoid itchy wool collars"
-                value={comfortNotes}
-                onChange={(e) => setComfortNotes(e.target.value)}
-              />
-            </div>
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              {COMFORT_FLAGS.map((flag) => (
-                <label
-                  key={flag.key}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-input)] border border-[var(--color-border)] px-3 py-2.5 text-[length:var(--text-small)] hover:bg-[var(--color-accent)]"
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(comfortPrefs[flag.key])}
-                    onChange={() => toggleComfortFlag(flag.key)}
-                    className="h-4 w-4 accent-[var(--color-primary)]"
-                  />
-                  <span>{flag.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="mb-4 flex items-center gap-2">
-            <Coins size={18} className="text-[var(--color-primary)]" />
-            <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-              Budget Range
-            </h2>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="budget-currency"
-                className="mb-1.5 block text-[length:var(--text-small)] font-medium"
-              >
-                Currency
-              </label>
-              <select
-                id="budget-currency"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="h-10 w-full rounded-[var(--radius-input)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[length:var(--text-small)]"
-              >
-                <option value="INR">INR (Indian Rupee)</option>
-                <option value="USD">USD (US Dollar)</option>
-                <option value="EUR">EUR (Euro)</option>
-                <option value="GBP">GBP (British Pound)</option>
-              </select>
-            </div>
-
-            <Input
-              id="budget-min"
-              type="number"
-              min="0"
-              step="1"
-              label={`Minimum (${currency})`}
-              placeholder="e.g., 1000"
-              value={budgetMinMajor}
-              onChange={(e) => setBudgetMinMajor(e.target.value)}
-              helperText={
-                !isMockApiMode() && budgetMinMajor !== ''
-                  ? `Stored as ${toMinorUnits(budgetMinMajor)} minor units`
-                  : ''
-              }
-            />
-
-            <Input
-              id="budget-max"
-              type="number"
-              min="0"
-              step="1"
-              label={`Maximum (${currency})`}
-              placeholder="e.g., 6000"
-              value={budgetMaxMajor}
-              onChange={(e) => setBudgetMaxMajor(e.target.value)}
-              helperText={
-                budgetMaxMajor !== ''
-                  ? formatCurrencyValue(toMinorUnits(budgetMaxMajor), currency)
-                  : ''
-              }
-            />
-          </div>
-        </Card>
-
-        <Card>
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <Tag size={18} className="text-[var(--color-primary)]" />
-              <h2 className="font-heading text-[length:var(--text-h3)] font-semibold">
-                Preferred Brands
-              </h2>
-            </div>
-            <div className="w-full sm:w-64">
-              <Input
-                id="brand-search"
-                placeholder="Filter brands..."
-                value={brandSearch}
-                onChange={(e) => setBrandSearch(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {filteredBrands.length === 0 ? (
-            <EmptyState
-              title="No matching brands"
-              description="Try clearing your search filter or check the backend brand catalog."
-            />
-          ) : (
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredBrands.map((brand) => {
-                const selected = selectedBrandIds.includes(brand.id);
-                return (
-                  <button
-                    key={brand.id}
-                    type="button"
-                    onClick={() => toggleBrand(brand.id)}
-                    className={[
-                      'flex items-center justify-between rounded-[var(--radius-input)] border px-3.5 py-2.5 text-left text-[length:var(--text-small)] transition-colors',
-                      selected
-                        ? 'border-[var(--color-primary)] bg-[var(--color-primary)]/10 font-medium text-[var(--color-text-primary)]'
-                        : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]',
-                    ].join(' ')}
-                  >
-                    <span>{brand.name}</span>
-                    {selected && <Check size={15} className="text-[var(--color-primary)]" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="mt-5 flex justify-end">
-            <Button type="submit" loading={saving}>
-              Save Preferences
+  if (loadError) {
+    return (
+      <div className="mx-auto w-full max-w-[820px]">
+        <Card surface="surface" padding="lg" bordered className="space-y-5">
+          <ErrorMessage
+            variant="error"
+            title="Could not load preferences"
+            message={loadError}
+          />
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              leftIcon={<RefreshCw size={16} />}
+              onClick={loadInitialData}
+            >
+              Try again
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              leftIcon={<ArrowLeft size={16} />}
+              onClick={() => navigate(ROUTES.STYLE_DNA)}
+            >
+              Back to Style DNA
             </Button>
           </div>
         </Card>
-      </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[1240px] min-w-0 space-y-4 sm:space-y-5">
+      {/* Compact Editorial Introduction */}
+      <section aria-labelledby="preferences-heading">
+        <Card surface="surface" padding="none" bordered className="p-3.5 sm:p-5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<ArrowLeft size={16} />}
+              disabled={isSaving}
+              onClick={handleAttemptBackOrCancel}
+            >
+              Back to Style DNA
+            </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleScrollToSummary}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--color-primary)] bg-[var(--color-primary)] px-3 py-1 text-[length:var(--text-caption)] font-semibold text-[var(--color-text-on-primary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-primary-hover)] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(88,107,77,0.34)]"
+              >
+                <span>Summary &amp; Save</span>
+                <ArrowDown size={13} aria-hidden="true" />
+              </button>
+              {isDirty && (
+                <Badge variant="warning" size="sm">
+                  Unsaved changes
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-[11px] sm:text-[length:var(--text-caption)] font-semibold uppercase tracking-[0.08em] text-[var(--color-primary)]">
+              YOUR PERSONAL STYLE JOURNEY
+            </p>
+            <h1
+              id="preferences-heading"
+              className="font-heading text-[1.45rem] sm:text-[length:var(--text-h1)] leading-[1.15] text-[var(--color-text-primary)]"
+            >
+              Style meets comfort.
+            </h1>
+            <p className="max-w-[62ch] text-[length:var(--text-small)] sm:text-[length:var(--text-body)] leading-[1.45] sm:leading-[var(--leading-body)] text-[var(--color-text-secondary)]">
+              Personalize your wardrobe around the brands, fabrics and fits you love.
+            </p>
+          </div>
+        </Card>
+      </section>
+
+      {/* A. Preferred Brands */}
+      <BrandSelector
+        brands={visibleBrands}
+        selectedIds={draft.brandIds}
+        searchQuery={searchQuery}
+        isSearching={isSearchingBrands}
+        error={brandError}
+        disabled={isSaving}
+        maxSelection={PREFERENCES_LIMITS.BRANDS_MAX}
+        onSearchChange={handleSearchChange}
+        onClearSearch={() => handleSearchChange('')}
+        onToggleBrand={handleToggleBrand}
+        onRetryLoad={() => handleSearchChange(searchQuery)}
+      />
+
+      {/* B & D. Clothing Fit + Comfort Priorities */}
+      <ComfortSelector
+        preferredFit={draft.preferredFit}
+        comfortKeys={draft.comfortKeys}
+        disabled={isSaving}
+        onSelectFit={handleSelectFit}
+        onToggleComfort={handleToggleComfort}
+      />
+
+      {/* C & E. Fabrics + Shopping Budget (INR) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+        <FabricSelector
+          preferredFabrics={draft.preferredFabrics}
+          disabled={isSaving}
+          onToggleFabric={handleToggleFabric}
+        />
+
+        <BudgetSelector
+          budgetMinInput={draft.budgetMinInput}
+          budgetMaxInput={draft.budgetMaxInput}
+          disabled={isSaving}
+          onChangeBudget={handleChangeBudget}
+          onClearBudget={() => handleChangeBudget('', '')}
+        />
+      </div>
+
+      {/* G. Preferences Summary & Save Controls */}
+      <section
+        ref={summaryRef}
+        id="preferences-summary"
+        aria-label="Preferences summary and save controls"
+        className="scroll-mt-[84px] md:scroll-mt-[96px]"
+      >
+        <PreferencesSummary
+          selectedBrands={selectedBrands}
+          preferredFit={draft.preferredFit}
+          preferredFabrics={draft.preferredFabrics}
+          comfortKeys={draft.comfortKeys}
+          budgetMinInput={draft.budgetMinInput}
+          budgetMaxInput={draft.budgetMaxInput}
+          isDirty={isDirty}
+          isSaving={isSaving}
+          hasPersistedData={Boolean(persistedBundle?.hasSavedPreferences)}
+          saveSuccess={saveSuccess}
+          saveError={saveError}
+          onDismissSuccess={() => setSaveSuccess('')}
+          onDismissError={() => setSaveError(null)}
+          onRemoveBrand={(id) => handleToggleBrand({ id })}
+          onClearFit={() => handleSelectFit(null)}
+          onRemoveFabric={handleToggleFabric}
+          onRemoveComfort={handleToggleComfort}
+          onClearBudget={() => handleChangeBudget('', '')}
+          onClearAll={handleClearAll}
+          onCancel={handleAttemptBackOrCancel}
+          onSave={handleSave}
+        />
+      </section>
+
+      {/* Unsaved Changes Confirmation Modal */}
+      <Modal
+        isOpen={showLeaveModal}
+        onClose={() => {
+          setShowLeaveModal(false);
+          setPendingNavPath(null);
+        }}
+        size="sm"
+        title="Leave without saving?"
+        description="You have unsaved brand or comfort preference changes. Leaving now will discard your draft and keep your previously saved preferences."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setShowLeaveModal(false);
+                setPendingNavPath(null);
+              }}
+            >
+              Keep editing
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                const target = pendingNavPath || ROUTES.STYLE_DNA;
+                setShowLeaveModal(false);
+                setPendingNavPath(null);
+                navigate(target);
+              }}
+            >
+              Discard changes
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[length:var(--text-small)] text-[var(--color-text-secondary)]">
+          Choose <strong>Keep editing</strong> to save your preferences, or discard your draft changes.
+        </p>
+      </Modal>
     </div>
   );
 }
