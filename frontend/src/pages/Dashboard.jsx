@@ -6,6 +6,7 @@ import {
   Compass,
   RefreshCw,
   Shirt,
+  ShoppingBag,
   Sparkles,
 } from 'lucide-react';
 import Badge from '../components/common/Badge.jsx';
@@ -28,7 +29,10 @@ import {
   getStyleDnaRequest,
   resolveAestheticMedia,
 } from '../features/styleDNA/styleDNAApi.js';
+import { listCalendarEvents } from '../features/calendar/calendarApi.js';
+import { addDaysIso, formatShortDate, todayIso } from '../features/calendar/calendarUtils.js';
 import { listClosetItemsRequest } from '../features/closet/closetApi.js';
+import { listRecommendations } from '../features/recommendations/recommendationApi.js';
 import {
   COLOR_PALETTE_OPTIONS,
   formatColorDisplayLabel,
@@ -95,6 +99,8 @@ function DashboardContent({ user }) {
     data: null,
   });
   const [closetCount, setClosetCount] = useState(null);
+  const [outfitCount, setOutfitCount] = useState(null);
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
 
   const fetchStyleDnaSection = useCallback(async () => {
     setDnaState((prev) => ({ ...prev, loading: true, error: '' }));
@@ -133,11 +139,19 @@ function DashboardContent({ user }) {
   useEffect(() => {
     let active = true;
 
+    const today = todayIso();
+
     Promise.allSettled([
       getStyleDnaRequest(),
       getUserPreferencesBundleRequest(),
       listClosetItemsRequest({ limit: 100 }),
-    ]).then(([dnaRes, prefsRes, closetRes]) => {
+      listRecommendations({ limit: 50 }),
+      listCalendarEvents({
+        start_date: today,
+        end_date: addDaysIso(today, 30),
+        limit: 20,
+      }),
+    ]).then(([dnaRes, prefsRes, closetRes, recRes, calRes]) => {
       if (!active) return;
 
       if (dnaRes.status === 'fulfilled') {
@@ -168,6 +182,14 @@ function DashboardContent({ user }) {
 
       if (closetRes.status === 'fulfilled') {
         setClosetCount(closetRes.value.items?.length ?? closetRes.value.count ?? 0);
+      }
+
+      if (recRes.status === 'fulfilled') {
+        setOutfitCount(recRes.value.count ?? recRes.value.items?.length ?? 0);
+      }
+
+      if (calRes.status === 'fulfilled') {
+        setUpcomingEvents(Array.isArray(calRes.value?.items) ? calRes.value.items : []);
       }
     });
 
@@ -225,6 +247,20 @@ function DashboardContent({ user }) {
       ? `${closetCount} ${closetCount === 1 ? 'piece' : 'pieces'}`
       : 'Open';
 
+  const outfitsBadgeLabel =
+    typeof outfitCount === 'number' && outfitCount > 0
+      ? `${outfitCount} ${outfitCount === 1 ? 'look' : 'looks'}`
+      : 'Open';
+
+  const nextScheduled = upcomingEvents[0] || null;
+  const calendarBadgeLabel =
+    upcomingEvents.length > 0
+      ? `${upcomingEvents.length} upcoming`
+      : 'Open';
+  const calendarDescription = nextScheduled
+    ? `Next: ${nextScheduled.title} (${formatShortDate(nextScheduled.event_date)})`
+    : 'Plan your looks ahead';
+
   const styleEssentials = [
     {
       key: 'closet',
@@ -236,22 +272,40 @@ function DashboardContent({ user }) {
       badgeVariant: 'success',
     },
     {
-      key: 'assistant',
-      title: 'AI Stylist',
-      description: 'Find your inspiration',
-      path: ROUTES.ASSISTANT,
-      icon: Sparkles,
-      badgeLabel: 'Coming soon',
-      badgeVariant: 'neutral',
+      key: 'recommendations',
+      title: 'AI Outfits',
+      description: 'Curate wardrobe pairings',
+      path: ROUTES.RECOMMENDATIONS,
+      icon: Compass,
+      badgeLabel: outfitsBadgeLabel,
+      badgeVariant: 'success',
     },
     {
       key: 'calendar',
       title: 'Outfit Planner',
-      description: 'Plan your looks',
+      description: calendarDescription,
       path: ROUTES.CALENDAR,
       icon: Calendar,
-      badgeLabel: 'Coming soon',
-      badgeVariant: 'neutral',
+      badgeLabel: calendarBadgeLabel,
+      badgeVariant: 'success',
+    },
+    {
+      key: 'shopping',
+      title: 'Shopping',
+      description: 'Wardrobe additions & wishlist',
+      path: ROUTES.SHOPPING,
+      icon: ShoppingBag,
+      badgeLabel: 'Open',
+      badgeVariant: 'success',
+    },
+    {
+      key: 'assistant',
+      title: 'AI Stylist',
+      description: 'Personal styling studio',
+      path: ROUTES.ASSISTANT,
+      icon: Sparkles,
+      badgeLabel: 'Open',
+      badgeVariant: 'success',
     },
   ];
 
@@ -598,7 +652,7 @@ function DashboardContent({ user }) {
           Your style essentials
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-5">
           {styleEssentials.map((item) => {
             const Icon = item.icon;
             return (

@@ -48,6 +48,8 @@ function normalizeUser(payload) {
     email: candidate.email,
     isActive:
       typeof candidate.is_active === 'boolean' ? candidate.is_active : true,
+    createdAt: candidate.created_at || null,
+    updatedAt: candidate.updated_at || null,
   };
 }
 
