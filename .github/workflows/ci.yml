@@ -14,6 +14,7 @@ on:
       - feature/mock-api
       - feature/mock-api-ci
       - feature/mlops-integration
+      - feature/final-mlops-integration
   workflow_dispatch:
 
 permissions:
