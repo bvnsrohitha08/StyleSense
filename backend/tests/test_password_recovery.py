@@ -42,6 +42,15 @@ from app.services.email_service import (
 from app.utils.rate_limit import SlidingWindowRateLimiter, auth_recovery_rate_limiter
 
 
+_TEST_JWT_SECRET = "stylesense-test-only-password-recovery-jwt-key-32-chars"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_test_jwt_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Configure a deterministic non-production JWT secret independent of local .env."""
+    monkeypatch.setattr(settings, "jwt_secret_key", _TEST_JWT_SECRET)
+
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> Generator[None, None, None]:
     auth_recovery_rate_limiter.clear()
