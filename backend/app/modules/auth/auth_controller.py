@@ -7,9 +7,13 @@ from sqlalchemy.orm import Session
 from app.modules.auth.auth_service import (
     authenticate_user,
     register_user,
+    request_password_reset,
+    reset_user_password,
     update_authenticated_user_profile,
 )
 from app.modules.auth.auth_validation import (
+    ForgotPasswordRequest,
+    PasswordResetRequest,
     TokenResponse,
     UserLoginRequest,
     UserProfileUpdateRequest,
@@ -55,3 +59,25 @@ def logout_controller() -> MessageResponse:
     return MessageResponse(
         message="Logged out successfully. Discard the access token on the client."
     )
+
+
+def forgot_password_controller(
+    db: Session,
+    payload: ForgotPasswordRequest,
+    *,
+    client_ip: str = "unknown",
+) -> MessageResponse:
+    """Process forgot-password request and return a generic non-enumerating confirmation."""
+    msg = request_password_reset(db, payload, client_ip=client_ip)
+    return MessageResponse(message=msg)
+
+
+def reset_password_controller(
+    db: Session,
+    payload: PasswordResetRequest,
+    *,
+    client_ip: str = "unknown",
+) -> MessageResponse:
+    """Process password reset with single-use hashed token and session invalidation."""
+    msg = reset_user_password(db, payload, client_ip=client_ip)
+    return MessageResponse(message=msg)

@@ -25,6 +25,16 @@ def _validate_and_normalize_email(value: str) -> str:
     return normalized
 
 
+def _validate_strong_password(value: str) -> str:
+    if not value or not value.strip():
+        raise ValueError("Password cannot be empty.")
+    if len(value) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 bytes.")
+    return value
+
+
 class UserRegisterRequest(BaseModel):
     """Validated payload for registering a new user account."""
 
@@ -47,13 +57,7 @@ class UserRegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def _validate_password(cls, value: str) -> str:
-        if not value or not value.strip():
-            raise ValueError("Password cannot be empty.")
-        if len(value) < 8:
-            raise ValueError("Password must be at least 8 characters long.")
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password must not exceed 72 bytes.")
-        return value
+        return _validate_strong_password(value)
 
 
 class UserLoginRequest(BaseModel):
@@ -96,6 +100,48 @@ class UserProfileUpdateRequest(BaseModel):
     def _require_at_least_one_field(self) -> "UserProfileUpdateRequest":
         if self.name is None and self.email is None:
             raise ValueError("At least one field (name or email) must be provided.")
+        return self
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Validated payload for initiating a password reset email."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _clean_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class PasswordResetRequest(BaseModel):
+    """Validated payload for resetting a password with a single-use token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=16, max_length=512)
+    password: str
+    confirm_password: str | None = None
+
+    @field_validator("token")
+    @classmethod
+    def _clean_token(cls, value: str) -> str:
+        clean = value.strip()
+        if len(clean) < 16:
+            raise ValueError("A valid password reset token is required.")
+        return clean
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password(cls, value: str) -> str:
+        return _validate_strong_password(value)
+
+    @model_validator(mode="after")
+    def _validate_confirmation(self) -> "PasswordResetRequest":
+        if self.confirm_password is not None and self.confirm_password != self.password:
+            raise ValueError("Passwords do not match.")
         return self
 
 

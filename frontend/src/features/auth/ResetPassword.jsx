@@ -12,7 +12,6 @@ import {
   validateNewPassword,
 } from '../../utils/validators.js';
 import {
-  PASSWORD_RECOVERY_SUPPORTED,
   extractAuthError,
   resetPasswordRequest,
 } from './authApi.js';
@@ -47,13 +46,14 @@ function ResetPassword() {
   const passwordRequirements = getPasswordRequirements(passwordInput);
 
   const onSubmit = async (values) => {
-    if (isSubmitting || !resetToken || !PASSWORD_RECOVERY_SUPPORTED) return;
+    if (isSubmitting || !resetToken) return;
     setSubmitError('');
 
     try {
       await resetPasswordRequest({
         token: resetToken,
         password: values.password,
+        confirmPassword: values.confirmPassword,
       });
       setResetComplete(true);
     } catch (error) {
@@ -78,25 +78,7 @@ function ResetPassword() {
       backLabel="Back to sign in"
       backTo={ROUTES.LOGIN}
     >
-      {!PASSWORD_RECOVERY_SUPPORTED ? (
-        <div className="space-y-5">
-          <ErrorMessage
-            variant="info"
-            title="Password recovery unavailable"
-            message="Automated password reset links are not yet supported on this server. Please return to sign in or create a new account if needed."
-          />
-
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            fullWidth
-            onClick={() => navigate(ROUTES.LOGIN, { replace: true })}
-          >
-            Back to sign in
-          </Button>
-        </div>
-      ) : !resetToken ? (
+      {!resetToken ? (
         <div className="space-y-5">
           <ErrorMessage
             variant="warning"
@@ -147,13 +129,24 @@ function ResetPassword() {
           className="auth-form"
         >
           {submitError && (
-            <ErrorMessage
-              variant="error"
-              title="Unable to reset password"
-              message={submitError}
-              dismissible
-              onDismiss={() => setSubmitError('')}
-            />
+            <div className="space-y-2.5">
+              <ErrorMessage
+                variant="error"
+                title="Unable to reset password"
+                message={submitError}
+                dismissible
+                onDismiss={() => setSubmitError('')}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                fullWidth
+                onClick={() => navigate(ROUTES.FORGOT_PASSWORD)}
+              >
+                Request New Reset Link
+              </Button>
+            </div>
           )}
 
           <div className="space-y-2">

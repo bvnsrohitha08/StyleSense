@@ -21,7 +21,7 @@ export const AUTH_ENDPOINTS = {
   RESET_PASSWORD: '/auth/reset-password',
 };
 
-export const PASSWORD_RECOVERY_SUPPORTED = !isRealBackendMode();
+export const PASSWORD_RECOVERY_SUPPORTED = true;
 
 /**
  * Explicit development-only client-side mock toggle.
@@ -261,17 +261,9 @@ export async function forgotPasswordRequest({ email }) {
   if (isDevAuthMockEnabled()) {
     return {
       message:
-        'If an account exists for that email address, password reset instructions have been sent.',
+        'If an account exists for this email address, password reset instructions have been sent.',
       isMock: true,
     };
-  }
-
-  if (!PASSWORD_RECOVERY_SUPPORTED) {
-    const err = new Error(
-      'Password recovery is not available on this server yet.'
-    );
-    err.code = 'UNSUPPORTED_CAPABILITY';
-    throw err;
   }
 
   const response = await apiClient.post(AUTH_ENDPOINTS.FORGOT_PASSWORD, {
@@ -280,36 +272,35 @@ export async function forgotPasswordRequest({ email }) {
   return {
     message:
       response.data?.message ||
-      'If an account exists for that email address, password reset instructions have been sent.',
+      'If an account exists for this email address, password reset instructions have been sent.',
     isMock: false,
   };
 }
 
-export async function resetPasswordRequest({ token, password }) {
+export async function resetPasswordRequest({ token, password, confirmPassword }) {
   if (isDevAuthMockEnabled()) {
+    clearAccessToken();
     return {
       message:
-        'Your password has been updated. You can now sign in with your new password.',
+        'Your password has been updated. Please sign in with your new password.',
       isMock: true,
     };
   }
 
-  if (!PASSWORD_RECOVERY_SUPPORTED) {
-    const err = new Error(
-      'Password recovery is not available on this server yet.'
-    );
-    err.code = 'UNSUPPORTED_CAPABILITY';
-    throw err;
+  const payload = {
+    token: String(token || '').trim(),
+    password,
+  };
+  if (typeof confirmPassword === 'string') {
+    payload.confirm_password = confirmPassword;
   }
 
-  const response = await apiClient.post(AUTH_ENDPOINTS.RESET_PASSWORD, {
-    token,
-    password,
-  });
+  const response = await apiClient.post(AUTH_ENDPOINTS.RESET_PASSWORD, payload);
+  clearAccessToken();
   return {
     message:
       response.data?.message ||
-      'Your password has been updated. You can now sign in with your new password.',
+      'Your password has been updated. Please sign in with your new password.',
     isMock: false,
   };
 }

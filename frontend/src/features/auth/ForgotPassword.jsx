@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -9,14 +9,16 @@ import Input from '../../components/common/Input.jsx';
 import { ROUTES } from '../../utils/constants.js';
 import { validateEmail } from '../../utils/validators.js';
 import {
-  PASSWORD_RECOVERY_SUPPORTED,
   extractAuthError,
   forgotPasswordRequest,
 } from './authApi.js';
 
+const RESEND_COOLDOWN_SECONDS = 30;
+
 function ForgotPassword() {
   const [submitError, setSubmitError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   const {
     register,
@@ -30,8 +32,16 @@ function ForgotPassword() {
     mode: 'onBlur',
   });
 
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
   const onSubmit = async (values) => {
-    if (isSubmitting || !PASSWORD_RECOVERY_SUPPORTED) return;
+    if (isSubmitting || cooldownSeconds > 0) return;
     setSubmitError('');
     setSuccessMessage('');
 
@@ -41,8 +51,9 @@ function ForgotPassword() {
       });
       setSuccessMessage(
         response?.message ||
-          'If an account exists for that email address, password reset instructions have been sent.'
+          'If an account exists for this email address, you will receive password reset instructions.'
       );
+      setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
       reset({ email: '' });
     } catch (error) {
       setSubmitError(
@@ -71,18 +82,10 @@ function ForgotPassword() {
         noValidate
         className="auth-form"
       >
-        {!PASSWORD_RECOVERY_SUPPORTED && (
-          <ErrorMessage
-            variant="info"
-            title="Password recovery unavailable"
-            message="Automated password reset emails are not yet supported on this server. Please sign in with your password or create a new account if needed."
-          />
-        )}
-
         {submitError && (
           <ErrorMessage
             variant="error"
-            title="Request could not be completed"
+            title="Unable to send reset email"
             message={submitError}
             dismissible
             onDismiss={() => setSubmitError('')}
@@ -93,7 +96,7 @@ function ForgotPassword() {
           <ErrorMessage
             variant="success"
             title="Check your email"
-            message={successMessage}
+            message={`${successMessage} If you do not see the email within a couple of minutes, please check your spam or junk folder.`}
           />
         )}
 
@@ -116,9 +119,13 @@ function ForgotPassword() {
           size="lg"
           fullWidth
           loading={isSubmitting}
-          disabled={isSubmitting || !PASSWORD_RECOVERY_SUPPORTED}
+          disabled={isSubmitting || cooldownSeconds > 0}
         >
-          {isSubmitting ? 'Sending instructions...' : 'Send reset instructions'}
+          {isSubmitting
+            ? 'Sending instructions...'
+            : cooldownSeconds > 0
+              ? `Resend available in ${cooldownSeconds}s`
+              : 'Send Reset Link'}
         </Button>
 
         <div className="auth-divider pt-4 border-t border-[var(--color-border)] text-center">
