@@ -132,6 +132,22 @@ class Settings(BaseSettings):
         alias="VISION_ALLOWED_IMAGE_HOSTS",
     )
 
+    # Transactional password recovery email delivery (HTTPS API over port 443)
+    email_provider: str = Field(default="brevo", alias="EMAIL_PROVIDER")
+    email_api_key: str = Field(default="", alias="EMAIL_API_KEY")
+    brevo_api_key: str = Field(default="", alias="BREVO_API_KEY")
+    resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
+    email_from_address: str = Field(default="", alias="EMAIL_FROM_ADDRESS")
+    email_from_name: str = Field(default="StyleSense", alias="EMAIL_FROM_NAME")
+    email_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0, alias="EMAIL_TIMEOUT_SECONDS")
+    frontend_base_url: str = Field(default="", alias="FRONTEND_BASE_URL")
+    password_reset_token_expire_minutes: int = Field(
+        default=20,
+        ge=5,
+        le=60,
+        alias="PASSWORD_RESET_TOKEN_EXPIRE_MINUTES",
+    )
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: object) -> list[str]:
@@ -198,6 +214,37 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Whether the backend is configured for a production environment."""
         return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
+    def resolved_email_api_key(self) -> str:
+        """Return configured transactional email API key across supported env names."""
+        direct = (self.email_api_key or "").strip()
+        if direct:
+            return direct
+        provider = (self.email_provider or "brevo").strip().lower()
+        if provider == "resend":
+            return (self.resend_api_key or "").strip()
+        return (self.brevo_api_key or "").strip()
+
+    @property
+    def resolved_frontend_base_url(self) -> str:
+        """Return trusted frontend origin for password reset links, never trusting Host headers."""
+        candidate = (self.frontend_base_url or "").strip().rstrip("/")
+        if candidate:
+            parsed = urlparse(candidate)
+            if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+                if self.is_production and (parsed.hostname or "").lower() in {"localhost", "127.0.0.1"}:
+                    return "https://style-sense-seven.vercel.app"
+                return f"{parsed.scheme.lower()}://{parsed.netloc}"
+
+        for origin in self.cors_origins:
+            parsed = urlparse((origin or "").strip())
+            if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+                if self.is_production and (parsed.hostname or "").lower() in {"localhost", "127.0.0.1"}:
+                    continue
+                return f"{parsed.scheme.lower()}://{parsed.netloc}"
+
+        return "https://style-sense-seven.vercel.app" if self.is_production else "http://localhost:5173"
 
     @property
     def docs_enabled(self) -> bool:

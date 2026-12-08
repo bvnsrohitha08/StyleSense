@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.dependencies import get_current_active_user, get_db
 from app.modules.auth.auth_controller import (
+    forgot_password_controller,
     get_me_controller,
     login_controller,
     logout_controller,
     register_controller,
+    reset_password_controller,
     update_me_controller,
 )
 from app.modules.auth.auth_validation import (
+    ForgotPasswordRequest,
+    PasswordResetRequest,
     TokenResponse,
     UserLoginRequest,
     UserProfileUpdateRequest,
@@ -87,3 +92,57 @@ def logout(
 ) -> MessageResponse:
     """Stateless JWT logout endpoint."""
     return logout_controller()
+
+
+def _extract_client_ip(request: Request) -> str:
+    """Extract client IP safely across direct connections and reverse-proxy deployments.
+
+    Forwarded headers are only consulted in production (``settings.is_production``),
+    where Render sits in front of the service; in non-production / direct connections,
+    ``X-Forwarded-For`` is ignored so callers cannot forge rate-limit buckets.
+    In production, the rightmost ``X-Forwarded-For`` entry appended by the proxy is
+    preferred over spoofable leftmost client entries, falling back to ``request.client.host``.
+    """
+    if settings.is_production:
+        forwarded = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded:
+            hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if hops:
+                return hops[-1][:64]
+    return request.client.host if request.client is not None else "unknown"
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Send a password recovery link without disclosing whether an account exists."""
+    return forgot_password_controller(
+        db,
+        payload,
+        client_ip=_extract_client_ip(request),
+    )
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def reset_password(
+    payload: PasswordResetRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Verify a single-use reset token, update the password, and invalidate prior sessions."""
+    return reset_password_controller(
+        db,
+        payload,
+        client_ip=_extract_client_ip(request),
+    )

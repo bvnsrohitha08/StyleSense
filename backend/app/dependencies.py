@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.modules.auth.auth_service import TokenValidationError, decode_access_token
+from app.modules.auth.auth_service import TokenValidationError, decode_access_token_claims
 from app.modules.auth.models import User
 from app.modules.auth.repository import get_user_by_id
 
@@ -50,7 +50,7 @@ def get_current_user(
         )
 
     try:
-        user_id = decode_access_token(credentials.credentials)
+        user_id, token_version = decode_access_token_claims(credentials.credentials)
     except TokenValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -63,6 +63,20 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authenticated user account was not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        effective_tv = 1 if token_version is None else int(token_version)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token version claim.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    if effective_tv < 1 or int(user.token_version) != effective_tv:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session has expired or was invalidated. Please sign in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -141,6 +142,73 @@ def update_password_hash(db: Session, user_id: int, new_password_hash: str) -> U
     user.password_hash = new_password_hash
     db.flush()
     return user
+
+
+def set_password_reset_token(
+    db: Session,
+    user_id: int,
+    *,
+    token_hash: str,
+    expires_at: datetime,
+) -> User:
+    """Store a hashed single-use reset token, replacing any previous unused token."""
+    user = require_user_by_id(db, user_id)
+    user.password_reset_token_hash = token_hash
+    user.password_reset_expires_at = expires_at
+    db.flush()
+    return user
+
+
+def clear_password_reset_token(
+    db: Session,
+    user_id: int,
+    *,
+    expected_token_hash: str,
+) -> bool:
+    """Conditionally clear an unused password reset token matching ``expected_token_hash``.
+
+    Matching ``expected_token_hash`` ensures a slower failed email delivery never
+    erases a newer valid reset token written by a concurrent request.
+    """
+    result = db.execute(
+        update(User)
+        .where(
+            User.id == user_id,
+            User.password_reset_token_hash == expected_token_hash,
+        )
+        .values(password_reset_token_hash=None, password_reset_expires_at=None)
+    )
+    db.flush()
+    return int(result.rowcount or 0) == 1
+
+
+def consume_password_reset_token(
+    db: Session,
+    *,
+    token_hash: str,
+    new_password_hash: str,
+    now_utc_naive: datetime,
+) -> bool:
+    """Atomically consume a valid hashed reset token, update password, and bump token_version."""
+    stmt = (
+        update(User)
+        .where(
+            User.password_reset_token_hash == token_hash,
+            User.password_reset_expires_at.is_not(None),
+            User.password_reset_expires_at > now_utc_naive,
+            User.is_active.is_(True),
+        )
+        .values(
+            password_hash=new_password_hash,
+            password_reset_token_hash=None,
+            password_reset_expires_at=None,
+            token_version=User.token_version + 1,
+            updated_at=now_utc_naive,
+        )
+    )
+    result = db.execute(stmt)
+    db.flush()
+    return int(result.rowcount or 0) == 1
 
 
 def set_user_active_status(db: Session, user_id: int, is_active: bool) -> User:
