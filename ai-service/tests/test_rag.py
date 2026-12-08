@@ -10,6 +10,7 @@ from unittest.mock import patch
 import numpy as np
 
 from app.api import fashion_assistant, knowledge_ingestion
+from app.rag.context_builder import build_retrieved_context
 from app.rag.document_loader import SourceDocument, load_documents
 from app.rag.ingestion_pipeline import IngestionResult
 from app.schemas.chat import FashionChatRequest
@@ -30,6 +31,24 @@ class TextSplitterTests(unittest.TestCase):
     def test_rejects_invalid_overlap(self) -> None:
         with self.assertRaises(ValueError):
             split_text("knowledge", chunk_size=100, overlap=100)
+
+
+class RetrievedContextTests(unittest.TestCase):
+    def test_prompt_keeps_source_attribution_without_license_boilerplate(self) -> None:
+        context = build_retrieved_context([{
+            "title": "Care guidance",
+            "source": "https://example.test/care",
+            "chunk_index": 0,
+            "text": "Follow the garment's care label.",
+            "source_title": "Care Labeling Rule",
+            "source_license": "U.S. government work; public domain subject to exceptions",
+            "source_metadata": {"publisher": "Federal Trade Commission"},
+        }])
+        self.assertIn("Care Labeling Rule", context)
+        self.assertIn("Federal Trade Commission", context)
+        self.assertIn("https://example.test/care", context)
+        self.assertIn("Follow the garment's care label.", context)
+        self.assertNotIn("public domain subject to exceptions", context)
 
 
 class FaissVectorStoreTests(unittest.TestCase):
@@ -82,6 +101,10 @@ class RAGEndpointTests(unittest.TestCase):
             "source": "fashion-guides/linen-care",
             "chunk_index": 0,
             "score": 0.82,
+            "source_title": "Official Linen Care Guide",
+            "publisher": "Textile Research Office",
+            "source_license": "CC BY 4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
             "text": "Linen is breathable and useful in warm weather.",
         }]
 
@@ -124,16 +147,29 @@ class RAGEndpointTests(unittest.TestCase):
 
             response = fashion_assistant.chat(FashionChatRequest(message="What fabric works well in hot weather?"))
             self.assertEqual(response.sources[0].source, "fashion-guides/linen-care")
+            self.assertEqual(response.sources[0].source_license, "CC BY 4.0")
+            self.assertEqual(
+                response.sources[0].license_url,
+                "https://creativecommons.org/licenses/by/4.0/",
+            )
             self.assertTrue(any("Linen is breathable and useful" in item["content"] for item in generated_messages))
 
     def test_manifest_loader_preserves_source_license_and_attribution(self) -> None:
         documents = load_documents()
-        self.assertEqual(len(documents), 19)
+        self.assertEqual(len(documents), 21)
         researched = next(item for item in documents if item.source.startswith("https://doi.org/"))
         self.assertTrue(researched.source_title)
         self.assertTrue(researched.publisher)
         self.assertIn("CC BY", researched.source_license)
         self.assertTrue(researched.license_url.startswith("https://creativecommons.org/"))
+        ftc_guidance = next(
+            item
+            for item in documents
+            if item.source.endswith("/clothes-captioning-complying-care-labeling-rule")
+        )
+        self.assertIn("reliable evidence", ftc_guidance.content)
+        self.assertEqual(ftc_guidance.publisher, "Federal Trade Commission")
+        self.assertIn("public domain", ftc_guidance.source_license)
 
 
 if __name__ == "__main__":

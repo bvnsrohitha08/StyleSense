@@ -65,6 +65,12 @@
       "source_id": "ftc-care-labeling-rule",
       "tags": ["care", "product-facts", "grounding"],
       "content": "For garment care, use the specific item's label or manufacturer instruction. The FTC rule describes required care information for covered U.S. textile apparel and requires a reasonable basis for care statements. Do not infer wash temperature, fiber content, country of origin, brand, price, or current availability from an image unless reliable data explicitly supplies it."
+    },
+    {
+      "title": "Do not infer hidden garment properties from a photo",
+      "source_id": "project-grounded-styling",
+      "tags": ["images", "hidden-attributes", "grounding"],
+      "content": "An image can show visible color, silhouette, closures, and surface details, but it does not by itself establish fabric composition, stretch, size, comfort, breathability, care instructions, or fit. Claim these properties only when trusted user-provided or catalog data supplies them; otherwise state the uncertainty or ask one useful question. Evaluate each visible garment separately and do not transfer details between neighboring items."
     }
   ]
 }

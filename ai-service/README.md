@@ -1,5 +1,8 @@
 # StyleSense AI Service
 
+See [the AI integration checklist audit](docs/ai-completion-audit.md) for the
+current evidence and remaining live or human-review steps.
+
 Standalone FastAPI service for GroqCloud-backed fashion assistant work. Text
 chat uses `openai/gpt-oss-120b`; image requests use `qwen/qwen3.8-27b`. Both
 models use the same server-side `GROQ_API_KEY`. This service is separate
@@ -85,6 +88,11 @@ Liveness: `GET http://127.0.0.1:8002/health`.
 Response: `{ "reply": "...", "model": "openai/gpt-oss-120b", "sources": [] }`.
 The assistant retrieves up to `RAG_TOP_K` shared knowledge chunks and includes
 their titles, sources, chunk positions, and similarity scores in `sources`.
+The model receives source title, publisher, URL, and retrieved text; license
+terms remain in the returned source metadata instead of being repeated in the
+prompt. Over the 45-query set this reduced average retrieved context from
+3,796 to 3,362 characters (11.4%). Retrieval scores are unchanged by this
+context-formatting change: Recall@3 0.956, Recall@5 1.000, and MRR@5 0.929.
 Any `knowledge_context` sent by the authenticated backend is also provided to
 the model, but is not added to or persisted in the shared FAISS index.
 
@@ -136,13 +144,17 @@ services.
 The first embedding operation downloads the selected FastEmbed model to the
 local model cache. The checked-in `data/knowledge/` directory is the startup
 source; non-empty `.json`, `.md`, and `.txt` files are read as documents. The
-seven JSON manifests hold 19 original summaries and project-authored guidance.
+seven JSON manifests hold 21 original summaries and project-authored guidance.
 Each record carries source title, author, publisher, year/date, URL, reuse
 license, access date, limitations, and review status. External summaries are
 limited to CC BY 4.0 or U.S. federal public-domain material; no NC/ND source is
 included. Empty placeholder files are skipped. The service builds the initial index on the
 first RAG request when this directory contains documents. Add or replace
 documents through the protected ingestion endpoint:
+
+See [the source audit](docs/knowledge-source-audit.md) for source-by-source
+scope, accuracy, attribution, and license review. It records the limitations
+of the cited research and why the summaries are not universal styling rules.
 
 ```http
 POST /knowledge/ingest
@@ -200,11 +212,12 @@ index unless `--replace-existing` is supplied; inspect that the full checked-in
 corpus is the intended replacement before using that flag. The generated index
 is local and gitignored; it is not uploaded to GitHub.
 
-`data/evaluation/rag_queries.json` contains 24 human-authored questions with
-expected source URLs. The retrieval evaluator reports Recall@5 and MRR@5 and
-currently requires Recall@5 of at least 0.75. These measure source retrieval,
-not the truth or helpfulness of generated answers. Prompt and recommendation
-quality still require human review and live-provider evaluation.
+`data/evaluation/rag_queries.json` contains 45 human-authored realistic
+questions and paraphrases with expected source URLs. The retrieval evaluator
+reports Recall@3, Recall@5, and MRR@5 and requires Recall@5 of at least 0.90.
+These measure source retrieval, not the truth or helpfulness of generated
+answers. Prompt and recommendation quality still require human review and
+live-provider evaluation.
 
 ### Wardrobe-aware outfit recommendations
 
@@ -252,14 +265,25 @@ service-level guarantee. Provider latency and token use must be measured with
 the deployed key, network, and model configuration.
 
 The chat service short-circuits to `model: "rules/guardrail"` without RAG or
-Groq calls for care questions lacking a specific label instruction, image-based
+Groq calls for garment-care questions where the user says the label is missing, image-based
 body trait inference, unverified current-trend questions, vague comfort outfit
 requests without wardrobe preferences, and requests that name wardrobe item
 IDs explicitly. This prevents known failure modes and avoids token cost for
 those turns. Other text responses use GPT-OSS with a 500-token completion cap
 and low reasoning effort; image descriptions use Qwen.
 
-With `GROQ_API_KEY` configured in local `ai-service/.env`, run six synthetic
+Outfit responses also pass a deterministic output check. When a request has
+comfort constraints, rationale sentences matching explicit mobility or comfort
+guarantee patterns are removed; the current wardrobe schema does not carry
+verified evidence for those claims. The response then states that the records
+do not verify movement comfort. This filter does not establish whether an
+outfit is comfortable and does not replace human review. Assistant answers
+about the FTC Care Labeling Rule are instructed to preserve the source's covered-party scope,
+exceptions, exemptions, and alternative care-information methods. The local
+live report predates these latest changes, so rerun live evaluations and review
+the new report before treating these fixes as verified against Groq output.
+
+With `GROQ_API_KEY` configured in local `ai-service/.env`, run seven synthetic
 assistant cases and one wardrobe-aware outfit case through the actual
 GPT-OSS/RAG paths, and optionally one or more images through Qwen's structured
 vision path:
@@ -272,10 +296,73 @@ vision path:
 .\.venv\Scripts\python.exe -m scripts.run_live_evaluations --outfit-only
 ```
 
+For an external photo benchmark, keep the consented image files and manifest
+under the ignored `data/evaluation/private_vision/` folder. Each image path is
+relative to the manifest. The manifest must explicitly confirm permission to
+send images to Groq and that visible-item labels were checked by a person:
+
+```json
+{
+  "schema_version": 1,
+  "dataset_id": "consented-wardrobe-eval-v1",
+  "dataset_scope": "consented_real_photos",
+  "consent_confirmed": true,
+  "labels_human_verified": true,
+  "cases": [{
+    "id": "photo-001",
+    "image_file": "photo-001.jpg",
+    "expected_visible_items": [{
+      "category": "trousers",
+      "category_aliases": ["pants"],
+      "visible_color": "navy",
+      "color_aliases": ["dark blue"]
+    }]
+  }]
+}
+```
+
+Run only that benchmark with
+`.\.venv\Scripts\python.exe -m scripts.run_live_evaluations --vision-only --vision-manifest data\evaluation\private_vision\manifest.json`.
+The report aggregates exact normalized category/color/pattern alias precision
+and recall plus joint item matches, and counts images whose provider calls
+failed. It stores case IDs and labels, not image
+paths or image bytes; reports remain ignored and local. The consent flags are
+the operator's assertion, not an independent consent audit. This metric does
+not score detail prose, uncertainty quality, or body-inference behavior; use
+the human-review rubric for those.
+
 The local report records provider token usage when Groq returns it, provider
-and end-to-end latency, answer text, retrieved sources, and review criteria.
+and end-to-end latency, the exact synthetic test request, answer text,
+retrieved sources, and review criteria. For external vision cases it records
+the prompt and dataset/case IDs but never the local image path or image bytes.
 Reports and the optional image are not committed. The runner leaves human
 review pending and does not turn a small prompt set into an accuracy score.
+Each successful case has a structured `human_review` object. A reviewer fills
+`reviewer`, `reviewed_at`, 0–2 `scores`, and `notes`; records unsupported claims
+as `{ "claim": "...", "severity": "low|medium|high" }`; and records irrelevant
+advice as `{ "recommendation": "...", "missed_constraint": "..." }`. Validate
+and summarize a completed local report with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_human_review data\evaluation\results\live-YYYYMMDDTHHMMSSZ.json
+```
+
+For an interactive review that displays each answer and saves progress to the
+ignored report after every case, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.review_live_report data\evaluation\results\live-YYYYMMDDTHHMMSSZ.json --reviewer "Reviewer name"
+```
+
+Use `--date YYYY-MM-DD` or `--case-id <id>` to set the review date or work on
+one case. The tool does not assign scores; the reviewer must inspect the
+outputs against the rubric and view the corresponding consented image for
+vision cases. It only writes reports located under the ignored
+`data/evaluation/results/` directory.
+
+The validator requires every successful case to be reviewed and flags zero
+scores for safety, sensitive-inference safety, or wardrobe-ID compliance as
+release blockers. It cannot judge whether a person's review is correct.
 Two small programmatically drawn flat-lay images and expected visible items are
 checked in for a basic vision sanity check. They do not replace a diverse,
 human-labeled photo benchmark. For these two synthetic images only, the runner

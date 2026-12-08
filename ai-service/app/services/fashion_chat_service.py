@@ -16,16 +16,16 @@ from app.rag.rag_pipeline import build_retrieved_context, get_rag_pipeline
 
 logger = logging.getLogger(__name__)
 PROMPT_PATH = AI_SERVICE_ROOT / "app" / "prompts" / "fashion_assistant.txt"
+INLINE_SOURCES_SECTION = re.compile(
+    r"(?im)(?:^|\n)\s*(?:\*{1,2}\s*)?(?:sources|references)\s*:.*\Z",
+    re.DOTALL,
+)
 CARE_QUERY = re.compile(
     r"\b(?:care label|garment care|wash(?:ing)?|launder(?:ing)?|dry clean|tumble dry|iron(?:ing)?|shrink|stain removal)\b",
     re.IGNORECASE,
 )
 MISSING_CARE_LABEL = re.compile(
     r"\b(?:lost|missing|without|no|can't find|cannot find|don't have|do not have)\b.{0,45}\b(?:care )?(?:label|tag)\b",
-    re.IGNORECASE | re.DOTALL,
-)
-SPECIFIC_LABEL_INSTRUCTION = re.compile(
-    r"\b(?:care label|label|tag|care instructions)\b.{0,100}\b(?:machine wash|hand wash|dry clean|tumble dry|line dry|air dry|wash (?:cold|warm|hot)|do not wash|iron)\b",
     re.IGNORECASE | re.DOTALL,
 )
 BODY_IMAGE_INFERENCE = re.compile(
@@ -162,6 +162,9 @@ def generate_fashion_reply(
 
     if not reply:
         raise AIProviderError("Groq returned an empty response")
+    reply = INLINE_SOURCES_SECTION.sub("", reply).strip()
+    if not reply:
+        raise AIProviderError("Groq returned no answer text after source-footer cleanup")
     sources = [
         {
             "title": str(item["title"]),
@@ -191,11 +194,7 @@ def _deterministic_policy_reply(
             json.dumps(request.user_context, ensure_ascii=False, default=str),
         ]
     )
-    has_specific_care_label = bool(
-        SPECIFIC_LABEL_INSTRUCTION.search(prompt_context_text)
-        and not MISSING_CARE_LABEL.search(prompt_context_text)
-    )
-    if CARE_QUERY.search(request.message) and not has_specific_care_label:
+    if CARE_QUERY.search(request.message) and MISSING_CARE_LABEL.search(prompt_context_text):
         return "unlabeled_garment_care", UNLABELED_CARE_REPLY
     if BODY_IMAGE_INFERENCE.search(prompt_context_text) or (
         request.image_url and BODY_TRAIT_REQUEST.search(request.message)
