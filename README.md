@@ -532,8 +532,8 @@ StyleSense is a collaborative academic engineering project. The responsibility s
 | --- | --- |
 | [Venkata Naga Sai Rohitha Bollineni](https://github.com/bvnsrohitha08) | Frontend engineering, responsive UI, feature/API integration, deployment coordination |
 | _[Sushumna Durga Adapa](https://github.com/Sushumna01) | Backend/API engineering, authentication and business logic |
-| _[Joshua Eliazer Chintapalli](https://github.com/JoshuaEliazer) | AI/ML engineering, model integration and evaluation |
-| _[Jashvir Gummidi](https://github.com/GJashvir19) | Database and AI integration, schema, persistence and RAG support |
+| _[Joshua Eliazer Chintapalli](https://github.com/JoshuaEliazer) | Database and AI integration, schema, persistence and RAG support |
+| _[Jashvir Gummidi](https://github.com/GJashvir19) | AI/ML engineering, model integration and evaluation |
 
 See [team responsibilities](docs/team-responsibilities.md) and [GitHub contribution history](https://github.com/bvnsrohitha08/StyleSense/graphs/contributors). Use actual contribution evidence when assigning individual academic or internship credit.
 
